@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>1세반 겨울놀이 카드뉴스</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --cream:#FBF2E4; --paper:#FFFAF0; --ink:#4A3323; --ink-soft:#8B6F55;
+    --night:#2C4558; --night-2:#3B5A70; --ice:#E4EEF1; --ice-deep:#5F7C80;
+    --mari:#E3A63F; --mari-tint:#F6E2BB; --orange:#EE8A2E; --pink:#D98865; --sage:#8CA06C;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ccc;font-family:"Noto Sans KR",sans-serif;color:var(--ink)}
+  .card{width:1080px;height:1350px;position:relative;overflow:hidden;margin:0 0 40px;background:var(--cream);padding:90px 84px}
+  .snow::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;
+    background-image:
+      radial-gradient(circle,#fff 0 7px,transparent 8px),
+      radial-gradient(circle,#fff 0 4px,transparent 5px),
+      radial-gradient(circle,#fff 0 10px,transparent 11px);
+    background-size:260px 260px,170px 170px,410px 410px;
+    background-position:30px 40px,110px 120px,200px 300px}
+  .jua{font-family:"Jua",sans-serif;font-weight:400}
+
+  /* ---------- cover ---------- */
+  .cover{background:linear-gradient(180deg,var(--night) 0%,var(--night-2) 100%);color:#fff;display:flex;flex-direction:column}
+  .cover .pill{align-self:flex-start;background:var(--mari);color:var(--night);font-weight:900;font-size:36px;padding:14px 30px;border-radius:60px;position:relative}
+  .cover .pre{margin-top:70px;font-size:44px;font-weight:700;color:#CFE0E8;position:relative}
+  .cover h1{font-family:"Jua";font-weight:400;font-size:128px;line-height:1.16;margin-top:22px;position:relative;letter-spacing:-2px}
+  .cover h1 em{font-style:normal;color:var(--mari)}
+  .cover .sub{margin-top:40px;font-size:46px;font-weight:700;line-height:1.45;position:relative}
+  .cover .sub span{background:rgba(255,255,255,.14);padding:4px 16px;border-radius:12px}
+  .cover .emojis{position:absolute;right:70px;bottom:190px;font-size:170px;line-height:1;transform:rotate(-8deg)}
+  .cover .ground{position:absolute;left:-60px;right:-60px;bottom:-140px;height:330px;background:#F4F7F8;border-radius:50% 50% 0 0}
+  .cover .foot{position:absolute;left:84px;bottom:70px;font-size:36px;font-weight:700;color:var(--night)}
+  .cover .swipe{position:absolute;right:84px;bottom:70px;font-size:36px;font-weight:900;color:var(--night)}
+
+  /* ---------- common ---------- */
+  .kicker{font-size:34px;font-weight:900;color:var(--ice-deep);letter-spacing:1px}
+  .h2{font-family:"Jua";font-size:86px;line-height:1.2;margin-top:18px;color:var(--night)}
+  .foot{position:absolute;left:84px;right:84px;bottom:56px;display:flex;justify-content:space-between;font-size:30px;font-weight:700;color:var(--ink-soft)}
+
+  /* ---------- intro ---------- */
+  .intro{background:var(--paper)}
+  .intro .lead{font-size:38px;line-height:1.6;margin-top:30px;font-weight:500}
+  .intro .lead b{background:linear-gradient(transparent 58%,var(--mari-tint) 58%)}
+  .rules{margin-top:40px;display:flex;flex-direction:column;gap:20px}
+  .rule{display:flex;gap:30px;align-items:center;background:var(--ice);border-radius:36px;padding:26px 36px}
+  .rule .ico{font-size:66px;width:90px;text-align:center}
+  .rule h3{font-size:40px;font-weight:900;color:var(--night)}
+  .rule p{font-size:31px;margin-top:6px;color:var(--ink);line-height:1.45}
+  .savebar{margin-top:36px;background:var(--night);color:#fff;border-radius:30px;padding:30px 40px;font-size:38px;font-weight:700;text-align:center}
+
+  /* ---------- play ---------- */
+  .play{display:flex;flex-direction:column}
+  .play.t-ice{background:var(--ice)}
+  .play.t-cream{background:var(--cream)}
+  .play.t-orange{background:#FCE9CF}
+  .play .top{display:flex;align-items:center;gap:22px;position:relative}
+  .play .num{font-family:"Jua";font-size:58px;background:var(--night);color:#fff;border-radius:28px;padding:6px 28px 2px}
+  .play .area{font-size:32px;font-weight:700;color:var(--night);background:rgba(255,255,255,.75);border-radius:40px;padding:10px 26px}
+  .play .emoji{position:absolute;right:76px;top:64px;font-size:190px;line-height:1}
+  .play h2{font-family:"Jua";font-size:92px;line-height:1.15;margin-top:56px;color:var(--night);max-width:700px;position:relative}
+  .play .hook{font-size:42px;font-weight:700;color:var(--pink);margin-top:18px;position:relative}
+  .play .need{margin-top:50px;background:#fff;border-radius:30px;padding:26px 34px;font-size:35px;line-height:1.5;position:relative}
+  .play .need b{color:var(--ice-deep);margin-right:14px}
+  .play ol{list-style:none;margin-top:40px;display:flex;flex-direction:column;gap:26px;position:relative}
+  .play li{display:flex;gap:22px;align-items:flex-start;font-size:38px;line-height:1.45;font-weight:500}
+  .play li i{font-style:normal;flex:0 0 58px;height:58px;border-radius:50%;background:var(--mari);color:#fff;font-weight:900;font-size:34px;display:flex;align-items:center;justify-content:center;margin-top:2px}
+  .play .row{margin-top:48px;display:flex;flex-direction:column;gap:16px;position:relative}
+  .play .tip,.play .safe{border-radius:26px;padding:22px 30px;font-size:33px;line-height:1.45}
+  .play .tip{background:var(--mari-tint)}
+  .play .safe{background:rgba(255,255,255,.7);border:3px dashed var(--sage)}
+  .play .tip b,.play .safe b{font-weight:900;margin-right:10px}
+
+  /* ---------- summary ---------- */
+  .summary{background:var(--paper)}
+  table{width:100%;border-collapse:separate;border-spacing:0 10px;margin-top:24px}
+  th{font-size:30px;color:var(--ice-deep);text-align:left;padding:0 18px}
+  td{background:var(--ice);font-size:31px;padding:15px 18px;line-height:1.3;white-space:nowrap}
+  td:first-child{border-radius:20px 0 0 20px;font-weight:900;color:var(--night)}
+  td:last-child{border-radius:0 20px 20px 0;color:var(--ink-soft);font-weight:700}
+  tr:nth-child(even) td{background:#F3EBDD}
+
+  /* ---------- cta ---------- */
+  .cta{background:linear-gradient(180deg,var(--night) 0%,var(--night-2) 100%);color:#fff;text-align:center;display:flex;flex-direction:column;align-items:center}
+  .cta .big{font-family:"Jua";font-size:100px;line-height:1.22;margin-top:80px;position:relative}
+  .cta .big em{font-style:normal;color:var(--mari)}
+  .cta .boxes{margin-top:70px;display:flex;flex-direction:column;gap:26px;width:100%;position:relative}
+  .cta .b{background:#4A6679;border-radius:34px;padding:34px;font-size:42px;font-weight:700;line-height:1.4}
+  .cta .b.hl{background:var(--mari);color:var(--night)}
+  .cta .next{margin-top:60px;font-size:38px;color:#CFE0E8;font-weight:700;position:relative}
+  .cta .next b{color:#fff}
+  .cta .handle{position:absolute;bottom:70px;font-size:40px;font-weight:900}
+</style>
+</head>
+<body>
+
+<!-- 1. COVER -->
+<section class="card cover snow" id="c01">
+  <div class="pill">📌 1세반 선생님 저장각</div>
+  <p class="pre">한파 · 미세먼지 · 감기 시즌</p>
+  <h1>바깥놀이<br>못 나가는 날,<br><em>뭐 하고 놀지?</em></h1>
+  <p class="sub"><span>교실에서 바로 하는</span><br><span>1세 겨울놀이 10가지 ❄️</span></p>
+  <div class="ground"></div>
+  <div class="emojis">⛄</div>
+  <div class="foot">@hani_ssem</div>
+  <div class="swipe">넘겨보기 →</div>
+</section>
+
+<!-- 2. INTRO -->
+<section class="card intro" id="c02">
+  <p class="kicker">START ❄️</p>
+  <h2 class="h2" style="font-size:76px">1세 겨울놀이,<br>이 3가지만 기억해요</h2>
+  <p class="lead">거창한 교구보다 <b>만지고 · 넣고 · 꺼내는</b> 경험이<br>1세에게는 가장 좋은 겨울놀이예요.</p>
+  <div class="rules">
+    <div class="rule"><div class="ico">🖐️</div><div><h3>오감으로 겨울 만나기</h3><p>차갑다 · 폭신하다 · 바스락 — 느낌을 말로 읽어주기</p></div></div>
+    <div class="rule"><div class="ico">🔁</div><div><h3>반복해도 괜찮아요</h3><p>"또! 또!"는 지루함이 아니라 탐색 중이라는 신호</p></div></div>
+    <div class="rule"><div class="ico">🛡️</div><div><h3>입 크기 체크 먼저</h3><p>작은 재료는 크게, 교사가 곁에서 함께 탐색</p></div></div>
+  </div>
+  <div class="savebar">📌 저장해두고 추운 날 하나씩 꺼내 쓰세요</div>
+  <div class="foot"><span>@hani_ssem</span><span>1세 겨울놀이</span></div>
+</section>
+
+<div id="plays"></div>
+
+<!-- 13. SUMMARY -->
+<section class="card summary" id="c13">
+  <p class="kicker">캡처각 📸</p>
+  <h2 class="h2" style="font-size:74px">한 장 요약 · 겨울놀이 10</h2>
+  <table>
+    <thead><tr><th>놀이</th><th>준비물</th><th>놀이 영역</th></tr></thead>
+    <tbody id="sumrows"></tbody>
+  </table>
+  <div class="foot"><span>@hani_ssem</span><span>저장 📌 · 공유 ✈️</span></div>
+</section>
+
+<!-- 14. CTA -->
+<section class="card cta snow" id="c14">
+  <p class="big">이 게시물 하나면<br><em>2주 겨울놀이</em> 끝 ❄️</p>
+  <div class="boxes">
+    <div class="b hl">📌 저장해두고 한파 오는 날 꺼내 보기</div>
+    <div class="b">✈️ 같은 반 짝꿍쌤에게 공유하기</div>
+    <div class="b">💬 선생님 반 겨울 인기놀이는?<br>댓글로 알려주세요</div>
+  </div>
+  <p class="next">다음 편 예고 👉 <b>귤 하나로 어디까지 놀 수 있을까? 🍊</b></p>
+  <div class="handle">@hani_ssem</div>
+</section>
+
+<script>
+const plays = [
+  {n:"01",e:"❄️",t:"t-ice",area:"감각 · 탐색",title:"진짜 눈<br>배달 왔어요",hook:"밖에 못 나가면, 눈을 교실로!",
+   need:"대야 · 바깥 눈 · 방수장갑 · 컵/숟가락",
+   steps:["바깥 눈을 대야 가득 담아 교실로 배달","장갑 끼고 콕콕 · 꾹꾹 만져보기","컵에 퍼 담고 쏟고, 녹아가는 모습 보기"],
+   tip:"물감 한 방울이면 '색깔 눈'으로 변신",safe:"맨손은 짧게, 마른 수건 꼭 준비",
+   sum:["대야, 눈, 장갑","감각"]},
+  {n:"02",e:"🧊",t:"t-cream",area:"탐색 · 원인과 결과",title:"얼음 속<br>친구 구조대",hook:"\"꽁꽁 얼었어! 구해줘야 해!\"",
+   need:"통 · 큰 동물 피규어 · 미지근한 물 · 컵",
+   steps:["전날 피규어를 물에 넣어 꽁꽁 얼리기","미지근한 물을 졸졸 부어 녹여보기","구출한 친구에게 담요 덮어주기"],
+   tip:"여름 얼음놀이 교구, 겨울에 다시 꺼내 쓰기",safe:"피규어는 입에 안 들어가는 큰 것으로",
+   sum:["피규어, 얼음, 물","탐색"]},
+  {n:"03",e:"🍊",t:"t-orange",area:"감각 · 소근육",title:"귤이<br>데굴데굴",hook:"겨울 간식이 최고의 놀잇감",
+   need:"귤 · 바구니 · 골판지 경사로",
+   steps:["경사로 위에서 귤 데굴데굴 굴리기","바구니에 하나씩 쏙쏙 담고 꺼내기","껍질 까며 향 맡고, 냠냠 맛보기"],
+   tip:"껍질 모아 '귤 향 주머니' 만들기",safe:"알레르기 확인, 알맹이는 작게 나눠주기",
+   sum:["귤, 바구니, 경사로","감각"]},
+  {n:"04",e:"☁️",t:"t-ice",area:"감각 · 신체",title:"휴지 눈이<br>펑펑",hook:"휴지 한 롤이면 교실에 함박눈",
+   need:"두루마리 휴지 · 큰 비닐봉투 · 눈 스티커",
+   steps:["쭉쭉 뜯어서 머리 위로 휘~ 뿌리기","휴지 눈밭에 눕고, 덮고, 뒹굴기","봉투에 꾹꾹 담고 눈 붙이면 눈사람!"],
+   tip:"정리도 놀이로 — \"눈 청소부 출동~\"",safe:"입에 넣지 않는지 곁에서 지켜보기",
+   sum:["휴지, 비닐봉투","감각·신체"]},
+  {n:"05",e:"🫧",t:"t-cream",area:"신체 · 감각",title:"뽁뽁<br>얼음길",hook:"맨발로 걷는 교실 빙판길",
+   need:"에어캡(뽁뽁이) · 파란 셀로판 · 테이프",
+   steps:["바닥에 에어캡을 길게 이어 붙이기","맨발로 톡톡, 엉금엉금 기어서 건너기","\"뽁!\" 터지는 소리 찾아보기"],
+   tip:"아래에 파란 셀로판 깔면 '얼음 호수'",safe:"가장자리는 테이프로 단단히 고정",
+   sum:["에어캡, 테이프","신체"]},
+  {n:"06",e:"🛷",t:"t-ice",area:"신체 · 역할",title:"담요 썰매<br>출발!",hook:"실내에서도 썰매 탈 수 있어요",
+   need:"두꺼운 담요 · 튼튼한 박스 · 인형",
+   steps:["담요 위에 앉아 \"출발~\" 천천히 끌어주기","인형을 태우고 친구가 직접 끌어보기","박스 썰매로 눈길 배달놀이"],
+   tip:"\"멈춰!\" \"출발!\" 신호놀이로 확장",safe:"꼭 앉은 자세로, 아주 천천히",
+   sum:["담요, 박스, 인형","신체"]},
+  {n:"07",e:"⛄",t:"t-cream",area:"소근육 · 눈손협응",title:"눈사람이<br>배고파요",hook:"\"눈사람아, 아~ 해!\"",
+   need:"큰 박스 · 흰 종이 · 신문지 · 흰 양말",
+   steps:["박스에 눈사람 얼굴 붙이고 입 구멍 뚫기","신문지 · 양말을 뭉쳐 '눈뭉치' 만들기","눈사람 입에 쏙쏙 넣고 다시 꺼내기"],
+   tip:"입 크기를 다르게 하면 '조준놀이'",safe:"구멍 가장자리는 테이프로 감싸기",
+   sum:["박스, 신문지, 양말","소근육"]},
+  {n:"08",e:"🧤",t:"t-ice",area:"소근육 · 짝짓기",title:"장갑 짝꿍<br>찾기",hook:"내 짝꿍 장갑은 어디 있을까?",
+   need:"알록달록 장갑 · 양말 · 바구니",
+   steps:["장갑 · 양말을 교실 곳곳에 숨겨두기","찾아서 바구니에 모으기","같은 색 짝 찾고 손 · 발 쏙 넣어보기"],
+   tip:"장갑 속에 작은 공 숨기면 보물찾기",safe:"끈 달린 장갑은 끈을 떼고 사용",
+   sum:["장갑, 양말, 바구니","소근육"]},
+  {n:"09",e:"🌬️",t:"t-cream",area:"원인과 결과 · 관찰",title:"후~<br>눈보라",hook:"펌프 한 번에 눈보라가 슝!",
+   need:"투명 박스 · 하얀 습자지 조각 · 풍선펌프",
+   steps:["투명 박스 안에 하얀 종이 눈 넣기","옆 구멍에 펌프를 대고 꾹!","흩날리는 눈 보며 \"또! 또!\""],
+   tip:"은색 셀로판 섞으면 반짝 눈보라",safe:"종이는 손바닥 크기로 크게 자르기",
+   sum:["투명 박스, 펌프","관찰"]},
+  {n:"10",e:"🔦",t:"t-ice",area:"시각 · 그림책 연계",title:"반짝<br>겨울밤",hook:"불을 끄면 교실에 눈이 내려요",
+   need:"손전등 · 눈송이 시트지 · 겨울 그림책",
+   steps:["창문 · 벽에 눈송이 시트지 붙이기","불 끄고 손전등으로 \"눈송이 찾았다!\"","겨울 그림책 읽으며 조용히 마무리"],
+   tip:"겨울 창가 환경 앞에서 하면 분위기 2배",safe:"너무 어둡지 않게, 가벼운 손전등으로",
+   sum:["손전등, 시트지","시각"]},
+];
+const wrap = document.getElementById('plays');
+const rows = document.getElementById('sumrows');
+plays.forEach((p,i)=>{
+  const s = document.createElement('section');
+  s.className = `card play ${p.t} snow`;
+  s.id = 'c' + String(i+3).padStart(2,'0');
+  s.innerHTML = `
+    <div class="top"><span class="num">${p.n}</span><span class="area">${p.area}</span></div>
+    <div class="emoji">${p.e}</div>
+    <h2>${p.title}</h2>
+    <p class="hook">${p.hook}</p>
+    <div class="need"><b>준비물</b>${p.need}</div>
+    <ol>${p.steps.map((x,k)=>`<li><i>${k+1}</i><span>${x}</span></li>`).join('')}</ol>
+    <div class="row">
+      <div class="tip"><b>💡 확장</b>${p.tip}</div>
+      <div class="safe"><b>✔ 안전</b>${p.safe}</div>
+    </div>
+    <div class="foot"><span>@hani_ssem</span><span>${p.n} / 10</span></div>`;
+  wrap.appendChild(s);
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${p.e} ${p.title.replace('<br>',' ').replace(' 왔어요','').replace('얼음 속 ','').replace('!','')}</td><td>${p.sum[0]}</td><td>${p.sum[1]}</td>`;
+  rows.appendChild(tr);
+});
+</script>
+</body>
+</html>
