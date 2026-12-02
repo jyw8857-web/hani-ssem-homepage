@@ -500,6 +500,7 @@ def newest_input():
 OLD_OUT = ["1_초과근로명령서", "2_초과근무명령부", "4_초과근무대장", "5_교사별", "6_서명페이지 올리기",
            "서류(원 보관용)", "개인별 서명용"]
 JOURNAL_DIR = "3_초과근무일지"
+JOURNAL_ALL = "초과근무일지_모든 선생님.pdf"
 
 
 def month_inputs():
@@ -530,6 +531,30 @@ def journal_from(conf, ym):
     return max(start, school)
 
 
+def sync_onedrive():
+    """모든 달 서류(PDF)를 OneDrive / 초과근무 서류 / YYYY년 M월 로 똑같이 복사 (핸드폰에서 보기)"""
+    od = next((p for p in (os.environ.get("OneDrive"), os.environ.get("OneDriveConsumer"),
+                           os.path.expanduser("~/OneDrive")) if p and os.path.isdir(p)), None)
+    if not od:
+        return 0
+    n = 0
+    for _, f in month_inputs():
+        msrc = os.path.dirname(f)
+        dst = os.path.join(od, "초과근무 서류", os.path.basename(msrc))
+        shutil.rmtree(dst, ignore_errors=True)
+        for dp, _, fs in os.walk(msrc):
+            for fn in fs:
+                if fn.lower().endswith(".pdf"):
+                    rel = os.path.relpath(os.path.join(dp, fn), msrc)
+                    os.makedirs(os.path.dirname(os.path.join(dst, rel)), exist_ok=True)
+                    try:
+                        shutil.copy2(os.path.join(dp, fn), os.path.join(dst, rel))
+                        n += 1
+                    except OSError:
+                        pass
+    return n
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     src = args[0] if args else newest_input()
@@ -537,6 +562,8 @@ def main():
         print("입력표가 없습니다. 먼저 출근부를 불러오세요.")
         sys.exit(1)
     out = generate(src, cascade="--no-cascade" not in sys.argv)
+    if "--onedrive" in sys.argv:
+        print(f"OneDrive에 {sync_onedrive()}개 저장")
     if out and "--no-open" not in sys.argv:
         os.startfile(out)
 
@@ -627,6 +654,8 @@ def generate(src, cascade=True):
     # 0. 전체 인쇄용 (원 보관)
     all_pdf = os.path.join(out, "0_전체 인쇄용.pdf")
     merge([f1, f2] + jr + [f4], all_pdf)
+    # 모든 선생님 일지를 한 파일로 (앱의 [초과근무일지 보기] 버튼이 가장 최근 달의 이 파일을 엶)
+    merge(jr, os.path.join(jdir, JOURNAL_ALL))
     for f in os.listdir(out):
         if f.startswith("서명요청 자료") and f.endswith(".json"):
             os.remove(os.path.join(out, f))

@@ -106,6 +106,7 @@ class App(tk.Tk):
         self.rows, self.reasons = [], {}
         self.staff, self.conf = md.load_settings()
         self.dirty = False
+        self.stale = False          # 고친 뒤 아직 서류(PDF)를 다시 만들지 않음
         self.build()
         self.refresh_months()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -120,6 +121,7 @@ class App(tk.Tk):
         self.month_cb.pack(side="left", padx=6)
         self.month_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_month())
         ttk.Button(top, text="＋ 새 달: 출근부 PDF 불러오기", command=self.new_month).pack(side="left", padx=10)
+        ttk.Button(top, text="초과근무일지 보기 (최근 달까지 누적 전체)", command=self.open_journal_all).pack(side="left")
         ttk.Button(top, text="교직원 설정", command=lambda: self.open(md.SETTINGS)).pack(side="right")
         ttk.Button(top, text="입력표 엑셀로 열기", command=lambda: self.open(self.path)).pack(side="right", padx=6)
 
@@ -213,10 +215,12 @@ class App(tk.Tk):
                   foreground="#444").pack(anchor="w", pady=(0, 4))
         self.jinfo = ttk.Label(f, text="", font=UIB, foreground=ACC, wraplength=950)
         self.jinfo.pack(anchor="w", pady=(0, 12))
+        ttk.Button(f, text="초과근무일지 보기 — 9월부터 가장 최근 달까지 모든 선생님 누적 (누르기만 하면 됨)",
+                   style="Big.TButton", command=self.open_journal_all).pack(anchor="w", pady=(0, 10))
         self.doc_btns = ttk.Frame(f)
         self.doc_btns.pack(anchor="w", fill="x")
         items = [("전체 인쇄용 PDF (원 보관)", "0_전체 인쇄용.pdf"), ("초과근로명령서 (전체)", "1_초과근로명령서.pdf"),
-                 ("초과근무명령부 (전체)", "2_초과근무명령부.pdf"), ("초과근무일지 (교사별 폴더)", "3_초과근무일지"),
+                 ("초과근무명령부 (전체)", "2_초과근무명령부.pdf"), ("초과근무일지 (교사별 파일 폴더)", "3_초과근무일지"),
                  ("초과근무대장 (전체)", "4_초과근무대장.pdf"), ("이 달 결과 폴더 전체", "")]
         for i, (label, rel) in enumerate(items):
             b = ttk.Button(self.doc_btns, text=label, width=30, command=lambda r=rel: self.open_out(r))
@@ -546,6 +550,7 @@ class App(tk.Tk):
     def changed(self):
         sel_l, sel_r = self.lv.selection(), self.rv.selection()
         self.dirty = True
+        self.stale = True
         self.render_all()
         if getattr(self, "_auto_id", None):
             self.after_cancel(self._auto_id)
@@ -661,6 +666,8 @@ class App(tk.Tk):
 
     def _made(self, code, out):
         self.busy(False)
+        if code == 0:
+            self.stale = False
         locked = "열려 있어서" in out
         if code != 0:
             messagebox.showerror("서류 만들기 실패", out[-1500:])
@@ -755,6 +762,21 @@ class App(tk.Tk):
         else:
             messagebox.showinfo("없음", "아직 만들어지지 않았습니다.")
 
+    def open_journal_all(self):
+        """어느 달을 보고 있든 가장 최근 달의 누적 일지(모든 선생님 한 파일)를 엶"""
+        if self.dirty:
+            self.autosave()
+        for _, _, f in month_files():                        # 최근 달부터
+            jd = os.path.join(os.path.dirname(f), md.JOURNAL_DIR)
+            allf = os.path.join(jd, md.JOURNAL_ALL)
+            if os.path.exists(allf):
+                if self.stale:
+                    self.set_status("고친 내용이 아직 서류에 반영되지 않았습니다. [저장하고 서류 만들기]를 누르면 일지도 새로 바뀝니다.")
+                return self.open(allf)
+            if os.path.isdir(jd):
+                return self.open(jd)
+        messagebox.showinfo("없음", "아직 만든 초과근무일지가 없습니다. [저장하고 서류 만들기]를 먼저 누르세요.")
+
     def open_out(self, rel):
         if not self.path:
             return
@@ -764,6 +786,17 @@ class App(tk.Tk):
         if self.dirty and not self.autosave(quiet=False):      # 닫을 때 자동 저장
             if not messagebox.askyesno("저장 안 됨", "저장하지 못했습니다. 그래도 닫을까요? (고친 내용이 사라집니다)"):
                 return
+        if self.stale and self.path:
+            # 고친 내용을 서류(PDF·워드·일지)에도 반영: 창은 바로 닫고 뒤에서 서류를 새로 만듦
+            args = [PY, os.path.join(HERE, "make_docs.py"), self.path, "--no-open"]
+            if self.auto_phone.get() and self.od:
+                args.append("--onedrive")
+            try:
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+                subprocess.Popen(args, cwd=ROOT, env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                                 creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
         self.destroy()
 
 
