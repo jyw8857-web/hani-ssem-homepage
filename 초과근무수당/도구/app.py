@@ -182,14 +182,15 @@ class App(tk.Tk):
         f = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text="② 명령 사유 (일자·시간대별)")
         ttk.Label(f, text="①의 명령부를 보고 일자·시간대마다(초과근로명령서 1장마다) 명령 사유를 적습니다. 적은 내용이 그 명령서의 근로명령사유와, "
-                          "그 시간대 선생님들의 명령부·일지 근무내용에 똑같이 자동으로 들어갑니다. 비워두면 기본 문장(회색)이 들어갑니다.", wraplength=950,
+                          "그 시간대 선생님들의 명령부·일지 근무내용에 똑같이 자동으로 들어갑니다. 사유를 한 줄에 적으면 비어 있는 다른 모든 줄에도 같은 사유가 자동으로 들어갑니다(이미 적은 줄은 그대로).", wraplength=950,
                   foreground="#444").pack(anchor="w", pady=(0, 6))
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
         ttk.Label(bar, text="선택한 줄의 사유:").pack(side="left")
         self.bulk_rsn = ttk.Entry(bar, width=60, font=UI)
         self.bulk_rsn.pack(side="left", padx=6)
-        ttk.Button(bar, text="한꺼번에 넣기", command=self.bulk_set_reason).pack(side="left")
+        ttk.Button(bar, text="선택한 줄에 넣기", command=self.bulk_set_reason).pack(side="left")
+        ttk.Button(bar, text="모든 줄에 같은 사유", command=self.set_all_reasons).pack(side="left", padx=6)
         tv = self.tree(f, ("날짜", "시간대", "초과근로대상자", "명령 사유", "구분"), (100, 130, 300, 520, 60),
                        {"초과근로대상자": "w", "명령 사유": "w"})
         tv.tag_configure("auto", foreground="#8a8a8a")
@@ -418,10 +419,35 @@ class App(tk.Tk):
         def done(v):
             if v and v != self.slot_auto(key):
                 self.reasons[key] = v
+                n = self.fill_empty(v)            # 아직 비어 있는 다른 모든 줄에도 같은 사유
             else:
                 self.reasons.pop(key, None)       # 비우면 자동 문장
+                n = 0
             self.changed()
+            if n:
+                self.set_status(f"비어 있던 다른 {n}줄에도 같은 사유를 넣었습니다. 다른 날은 해당 줄만 고치세요.")
         self.edit_cell(self.rv, iid, "명령 사유", self.reasons.get(key) or self.slot_auto(key), done)
+
+    def fill_empty(self, v):
+        """사유가 비어 있는(자동) 모든 일자·시간대 줄에 같은 사유를 넣음. 넣은 줄 수를 돌려줌"""
+        n = 0
+        for k in self.slots():
+            if k not in self.reasons:
+                self.reasons[k] = v
+                n += 1
+        return n
+
+    def set_all_reasons(self):
+        v = self.bulk_rsn.get().strip()
+        if not v:
+            messagebox.showinfo("명령 사유", "위 입력칸에 사유를 적은 뒤 누르세요.")
+            return
+        msg = f"모든 일자·시간대 줄({len(self.slots())}줄)의 사유를 '{v}'(으)로 바꿀까요?" + chr(10) + "이미 적은 사유도 바뀝니다."
+        if not messagebox.askyesno("모든 줄에 같은 사유", msg):
+            return
+        for k in self.slots():
+            self.reasons[k] = v
+        self.changed()
 
     def add_row(self):
         if not self.path:
@@ -494,7 +520,10 @@ class App(tk.Tk):
             return
         for iid in sel:
             self.reasons[self.rkeys[int(iid)]] = v
+        n = self.fill_empty(v)
         self.changed()
+        if n:
+            self.set_status(f"비어 있던 다른 {n}줄에도 같은 사유를 넣었습니다.")
 
     def changed(self):
         sel_l, sel_r = self.lv.selection(), self.rv.selection()
