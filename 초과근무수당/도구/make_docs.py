@@ -541,6 +541,7 @@ def main():
 
 def generate(src, cascade=True):
     print(f"입력표: {src}")
+    LOCKED.clear()
     staff, conf = load_settings()
     rows, errs = load_rows(src, conf)
     if errs:
