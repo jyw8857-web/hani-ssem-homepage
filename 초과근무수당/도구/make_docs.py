@@ -360,7 +360,9 @@ JR_ROWS = [1092, 1215, 1338, 1461, 1583, 1706, 1829, 1951, 2074, 2197, 2320, 244
 JR_COL = [241, 386, 583, 851, 1107, 1387, 1891, 2070, 2248]
 
 
-def pages_journal(name, items, info):
+def pages_journal(name, items, info, ym=None):
+    """초과근무일지 (교사별). items 가 여러 달이면(누적 일지) 이어서 적고 맨 끝에 이번 달 합계 + 누계"""
+    items = sorted(items, key=lambda x: (x["d"], x["s"]))
     pages = []
     n = max(1, -(-len(items) // 16))
     for p in range(n):
@@ -381,7 +383,14 @@ def pages_journal(name, items, info):
             paste_sign(im, SIGS.get(name), c[6], c[7], JR_ROWS[i], JR_ROWS[i + 1])
         if p == n - 1:
             tot = sum(x["m"] for x in items)
-            dr.text((2248, 3108), f"월 합계 : {hm_txt(tot)} ({len(items)}회)", font=font(40), fill=INK, anchor="rm")
+            months = sorted({(x["d"].year, x["d"].month) for x in items})
+            if len(months) > 1 and ym:
+                cur = [x for x in items if (x["d"].year, x["d"].month) == tuple(ym)]
+                txt = (f"{ym[1]}월 : {hm_txt(sum(x['m'] for x in cur))} ({len(cur)}회)    "
+                       f"누계({months[0][1]}월~{ym[1]}월) : {hm_txt(tot)} ({len(items)}회)")
+            else:
+                txt = f"월 합계 : {hm_txt(tot)} ({len(items)}회)"
+            dr.text((2248, 3108), txt, font=font(38), fill=INK, anchor="rm")
         pages.append(im)
     return pages
 
@@ -460,12 +469,35 @@ OLD_OUT = ["1_초과근로명령서", "2_초과근무명령부", "4_초과근무
 JOURNAL_DIR = "3_초과근무일지"
 
 
+def month_inputs():
+    """결과 폴더의 'YYYY년 M월' 폴더마다 있는 입력표 → [((년, 월), 경로)] 날짜순"""
+    res = []
+    base = os.path.join(ROOT, "결과")
+    for dname in os.listdir(base) if os.path.isdir(base) else []:
+        m = re.match(r"(\d{4})년 (\d{1,2})월$", dname)
+        f = os.path.join(base, dname, f"{dname} 초과근무 입력표.xlsx")
+        if m and os.path.exists(f):
+            res.append(((int(m.group(1)), int(m.group(2))), f))
+    return sorted(res)
+
+
+def journal_start(conf):
+    m = re.match(r"\s*(\d{4})\D+(\d{1,2})", str(conf.get("일지 시작월", "") or ""))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     src = args[0] if args else newest_input()
     if not src:
         print("입력표가 없습니다. 먼저 출근부를 불러오세요.")
         sys.exit(1)
+    out = generate(src, cascade="--no-cascade" not in sys.argv)
+    if out and "--no-open" not in sys.argv:
+        os.startfile(out)
+
+
+def generate(src, cascade=True):
     print(f"입력표: {src}")
     staff, conf = load_settings()
     rows, errs = load_rows(src, conf)
@@ -517,9 +549,27 @@ def main():
     f2 = save_pdf(pages_register(sorted(rows, key=lambda x: (x["d"], x["s"], x["name"])), ym),
                   os.path.join(out, "2_초과근무명령부.pdf"))
 
-    # 3. 초과근무일지 (교사별)
-    jr = [save_pdf(pages_journal(nm, it, staff.get(nm, {})), os.path.join(jdir, f"초과근무일지_{nm}.pdf"))
-          for nm, it in by.items()]
+    # 3. 초과근무일지 (교사별, 일지 시작월부터 이번 달까지 이어서 누적)
+    start = journal_start(conf)
+    jrows = list(rows)
+    jmonths = [ym]
+    if start:
+        for k, pth in month_inputs():
+            if start <= k < tuple(ym):
+                try:
+                    prev, _ = load_rows(pth, conf)
+                    jrows += prev
+                    jmonths.append(k)
+                except Exception as ex:
+                    print(f"※ {k[0]}년 {k[1]}월 입력표를 읽지 못해 일지 누적에서 뺐습니다: {ex}")
+    jby = OrderedDict((nm, []) for nm in staff)
+    for x in jrows:
+        jby.setdefault(x["name"], []).append(x)
+    jr = [save_pdf(pages_journal(nm, it, staff.get(nm, {}), ym), os.path.join(jdir, f"초과근무일지_{nm}.pdf"))
+          for nm, it in jby.items() if it]
+    if len(jmonths) > 1:
+        ms = sorted(jmonths)
+        print(f"초과근무일지: {ms[0][1]}월~{ms[-1][1]}월 누적")
 
     # 4. 초과근무대장 (전체)
     f4 = save_pdf(pages_ledger(OrderedDict((nm, sum(x["m"] for x in it)) for nm, it in by.items()), staff, ym),
@@ -540,8 +590,17 @@ def main():
     for nm, it in by.items():
         print(f"   {nm}: {hm_txt(sum(x['m'] for x in it))} ({len(it)}회)")
     print(out)
-    if "--no-open" not in sys.argv:
-        os.startfile(out)
+    # 뒤 달이 이미 있으면 그 달 일지(누적)도 다시 만들어 항상 이어지게
+    if cascade:
+        for k, pth in month_inputs():
+            if k > tuple(ym):
+                print()
+                print(f"→ {k[0]}년 {k[1]}월 서류도 다시 만듭니다 (일지 누적 반영)")
+                try:
+                    generate(pth, cascade=False)
+                except SystemExit:
+                    pass
+    return out
 
 
 if __name__ == "__main__":

@@ -207,7 +207,8 @@ class App(tk.Tk):
     def make_docs_tab(self):
         f = ttk.Frame(self.nb, padding=16)
         self.nb.add(f, text="④ 서류 보기 · 인쇄")
-        ttk.Label(f, text="[저장하고 서류 만들기]를 누르면 아래 서류가 새로 만들어집니다. (PDF는 인쇄용, 같은 이름의 워드 파일은 직접 수정용)",
+        ttk.Label(f, text="[저장하고 서류 만들기]를 누르면 아래 서류가 새로 만들어집니다. 초과근무일지는 시작월(설정)부터 이어서 누적됩니다. "
+                          "(PDF는 인쇄용, 같은 이름의 워드 파일은 직접 수정용)", wraplength=950,
                   foreground="#444").pack(anchor="w", pady=(0, 12))
         self.doc_btns = ttk.Frame(f)
         self.doc_btns.pack(anchor="w", fill="x")
@@ -624,19 +625,22 @@ class App(tk.Tk):
                 messagebox.showinfo("OneDrive", "이 컴퓨터에서 OneDrive 폴더를 찾지 못했습니다.")
             return 0
         src = os.path.dirname(self.path)
-        dst = os.path.join(phone_root(self.od), os.path.basename(src))
-        shutil.rmtree(dst, ignore_errors=True)          # 컴퓨터의 최신 서류와 똑같이 맞춤
         n = 0
-        for dp, _, fs in os.walk(src):
-            for fn in fs:
-                if fn.lower().endswith(".pdf"):
-                    rel = os.path.relpath(os.path.join(dp, fn), src)
-                    os.makedirs(os.path.dirname(os.path.join(dst, rel)), exist_ok=True)
-                    try:
-                        shutil.copy2(os.path.join(dp, fn), os.path.join(dst, rel))
-                        n += 1
-                    except OSError:
-                        pass
+        # 모든 달을 맞춤 (앞 달을 고치면 뒤 달 일지도 다시 만들어지므로)
+        for _, _, f in month_files():
+            msrc = os.path.dirname(f)
+            dst = os.path.join(phone_root(self.od), os.path.basename(msrc))
+            shutil.rmtree(dst, ignore_errors=True)          # 컴퓨터의 최신 서류와 똑같이 맞춤
+            for dp, _, fs in os.walk(msrc):
+                for fn in fs:
+                    if fn.lower().endswith(".pdf"):
+                        rel = os.path.relpath(os.path.join(dp, fn), msrc)
+                        os.makedirs(os.path.dirname(os.path.join(dst, rel)), exist_ok=True)
+                        try:
+                            shutil.copy2(os.path.join(dp, fn), os.path.join(dst, rel))
+                            n += 1
+                        except OSError:
+                            pass
         if not quiet:
             messagebox.showinfo("핸드폰으로 보내기", f"{n}개 서류를 OneDrive에 저장했습니다.\n핸드폰 OneDrive 앱 → 초과근무 서류 → {os.path.basename(src)}")
         return n
