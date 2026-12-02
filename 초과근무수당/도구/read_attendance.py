@@ -314,20 +314,23 @@ def main():
     dv.add(f"J2:J{last}")
     ws.row_dimensions[1].height = 34
 
-    # ② 근로명령사유 (→ 초과근로명령서) : 명령서 1장(날짜·시간대)마다 직접 작성
+    # ② 근로명령사유 (→ 초과근로명령서) : 그달 초과근무가 있는 날마다 한 줄, 명령부 내용을 보고 직접 작성
     wsr = wb.create_sheet("근로명령사유")
-    groups = OrderedDict()
+    days = OrderedDict()
     for r in ot_rows:
         if r[9] == "O" and r[6]:
-            groups.setdefault((r[0], r[6], r[7]), []).append(r[1])
-    write_sheet(wsr, ["날짜", "초과시작", "초과종료", "초과근로대상자", "근로명령사유 (직접 작성 → 초과근로명령서)"],
-                [[d, s_, e_, ", ".join(ns), conf["근로명령사유"]] for (d, s_, e_), ns in groups.items()],
-                [12, 10, 10, 34, 70])
+            days.setdefault(r[0], OrderedDict()).setdefault(f"{r[6]}~{r[7]}", []).append(r[1])
+    summary = lambda g: " / ".join(f"{t} {', '.join(ns)}" for t, ns in g.items())
+    write_sheet(wsr, ["날짜", "그날 초과근무 (명령부)", "근로명령사유\n(직접 작성 → 초과근로명령서)", "비워두면 들어갈 자동 사유"],
+                [[d, summary(g), "", conf["근로명령사유"]] for d, g in days.items()],
+                [12, 60, 50, 46])
     for i in range(2, wsr.max_row + 1):
-        wsr[f"E{i}"].fill = INPUT
-        wsr[f"E{i}"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-        wsr.row_dimensions[i].height = 30
-    wsr["E1"].fill = PatternFill("solid", fgColor="A9D08E")
+        wsr[f"C{i}"].fill = INPUT
+        for c_ in "BCD":
+            wsr[f"{c_}{i}"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        wsr[f"D{i}"].font = Font(name=F, color="888888")
+        wsr.row_dimensions[i].height = 34
+    wsr["C1"].fill = PatternFill("solid", fgColor="A9D08E")
     wsr.row_dimensions[1].height = 34
 
     # ③ 초과근무대장 (→ 월별 대장) : 교사별 총근무시간 자동 합계
@@ -363,8 +366,8 @@ def main():
         "   · 노란 줄 = 출근부 비고와 근태형태가 달라 확인 필요 (시간은 비고란 우선) / 빨간 줄 = 시간을 직접 입력",
         "",
         "② 근로명령사유 시트 → 초과근로명령서",
-        "   · 명령서 1장(같은 날짜·같은 시간대)마다 한 줄. 연두색 칸에 사유를 직접 작성하세요.",
-        "   · ①에서 시간을 바꿔 새 시간대가 생기면 이 시트에 줄을 추가하세요 (없으면 기본 사유로 들어갑니다).",
+        "   · 그달 초과근무가 있는 날마다 한 줄. ①의 명령부 내용을 보고 연두색 칸에 그날 사유를 직접 작성하세요.",
+        "   · 비워두면 그날 근무내용으로 자동 문장이 들어갑니다 (예: 추석행사준비에 따른 초과근무).",
         "",
         "③ 초과근무대장 시트 → 월별 초과근무대장",
         "   · 교사별 총근무시간이 ①을 바탕으로 자동 합계됩니다. 확인만 하세요.",

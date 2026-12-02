@@ -164,11 +164,7 @@ def load_rows(path, conf):
     c_d, c_n, c_s, c_e = col("날짜"), col("성명"), col("초과시작"), col("초과종료")
     c_job, c_inc, c_rsn = col("근무내용"), col("포함"), col("근로명령사유")
 
-    reasons = {}
-    if "근로명령사유" in wb.sheetnames:
-        for r in wb["근로명령사유"].iter_rows(min_row=2, values_only=True):
-            if r and r[0] and r[1] and r[2] and len(r) > 4 and r[4]:
-                reasons[(to_date(r[0]), to_hm(r[1]), to_hm(r[2]))] = str(r[4]).strip()
+    day_reason = read_day_reasons(wb)      # 날짜별 직접 작성한 사유
 
     rows, errs = [], []
     for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
@@ -181,12 +177,43 @@ def load_rows(path, conf):
             errs.append(f"{i}행 {r[c_n]}: 초과시작/초과종료 확인 필요 ({r[c_s]} ~ {r[c_e]})")
             continue
         d = to_date(r[c_d])
-        reason = reasons.get((d, s, e)) or (r[c_rsn] if c_rsn is not None else None) or conf["근로명령사유"]
+        reason = day_reason.get(d) or (r[c_rsn] if c_rsn is not None else None)
         rows.append({"d": d, "name": str(r[c_n]).strip(), "s": s, "e": e,
                      "m": mins(e) - mins(s), "job": (r[c_job] if c_job is not None and r[c_job] else conf["근무내용"]),
                      "reason": reason, "split": s == SPLIT_START})
+    # 사유를 직접 쓰지 않은 날 → 그날 명령부의 근무내용으로 자동 문장
+    for d in {x["d"] for x in rows}:
+        auto = auto_reason([x["job"] for x in rows if x["d"] == d], conf)
+        for x in rows:
+            if x["d"] == d and not x["reason"]:
+                x["reason"] = auto
     rows.sort(key=lambda x: (x["d"], x["split"], x["s"], x["name"]))
     return rows, errs
+
+
+def auto_reason(jobs, conf):
+    """그날 근무내용으로 근로명령사유 문장 만들기 (기본 근무내용뿐이면 기본 사유)"""
+    uniq = [str(j).strip() for j in dict.fromkeys(jobs) if j and str(j).strip() and str(j).strip() != conf["근무내용"]]
+    return (", ".join(uniq) + "에 따른 초과근무") if uniq else conf["근로명령사유"]
+
+
+def read_day_reasons(wb):
+    """근로명령사유 시트 → {날짜: 직접 작성한 사유}  (예전 형식 날짜·시작·종료별 시트도 읽음)"""
+    out = {}
+    if "근로명령사유" not in wb.sheetnames:
+        return out
+    ws = wb["근로명령사유"]
+    head = [str(c.value or "").split(chr(10))[0].strip() for c in ws[1]]
+    ci = next((i for i, h in enumerate(head) if h.startswith("근로명령사유")), None)
+    if ci is None:
+        return out
+    for r in ws.iter_rows(min_row=2, values_only=True):
+        if r and r[0] and ci < len(r) and r[ci] and str(r[ci]).strip():
+            try:
+                out.setdefault(to_date(r[0]), str(r[ci]).strip())
+            except Exception:
+                pass
+    return out
 
 
 def kind(x):
