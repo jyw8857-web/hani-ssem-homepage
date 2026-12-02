@@ -148,20 +148,42 @@ def load_settings():
 
 
 def load_rows(path, conf):
-    ws = load_workbook(path, data_only=True)["초과근무목록"]
+    """입력표 읽기 (열은 제목으로 찾음)
+    - 초과근무목록: 날짜·성명·초과시작·초과종료·근무내용·포함
+    - 근로명령사유: 날짜·초과시작·초과종료별 사유 (명령서용)"""
+    wb = load_workbook(path, data_only=True)
+    ws = wb["초과근무목록"]
+    head = [str(c.value or "").split(chr(10))[0].strip() for c in ws[1]]
+
+    def col(name):
+        for i, h in enumerate(head):
+            if h.startswith(name):
+                return i
+        return None
+    c_d, c_n, c_s, c_e = col("날짜"), col("성명"), col("초과시작"), col("초과종료")
+    c_job, c_inc, c_rsn = col("근무내용"), col("포함"), col("근로명령사유")
+
+    reasons = {}
+    if "근로명령사유" in wb.sheetnames:
+        for r in wb["근로명령사유"].iter_rows(min_row=2, values_only=True):
+            if r and r[0] and r[1] and r[2] and len(r) > 4 and r[4]:
+                reasons[(to_date(r[0]), to_hm(r[1]), to_hm(r[2]))] = str(r[4]).strip()
+
     rows, errs = [], []
     for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        if not r or not r[0] or not r[1]:
+        if not r or not r[c_d] or not r[c_n]:
             continue
-        if str(r[10] or "").strip().upper() not in ("O", "○", "0"):
+        if str(r[c_inc] or "").strip().upper() not in ("O", "○", "0"):
             continue
-        s, e = to_hm(r[6]), to_hm(r[7])
+        s, e = to_hm(r[c_s]), to_hm(r[c_e])
         if not s or not e or mins(e) <= mins(s):
-            errs.append(f"{i}행 {r[1]}: 초과시작/초과종료 확인 필요 ({r[6]} ~ {r[7]})")
+            errs.append(f"{i}행 {r[c_n]}: 초과시작/초과종료 확인 필요 ({r[c_s]} ~ {r[c_e]})")
             continue
-        rows.append({"d": to_date(r[0]), "name": str(r[1]).strip(), "s": s, "e": e,
-                     "m": mins(e) - mins(s), "job": (r[8] or conf["근무내용"]),
-                     "reason": (r[9] or conf["근로명령사유"]), "split": s == SPLIT_START})
+        d = to_date(r[c_d])
+        reason = reasons.get((d, s, e)) or (r[c_rsn] if c_rsn is not None else None) or conf["근로명령사유"]
+        rows.append({"d": d, "name": str(r[c_n]).strip(), "s": s, "e": e,
+                     "m": mins(e) - mins(s), "job": (r[c_job] if c_job is not None and r[c_job] else conf["근무내용"]),
+                     "reason": reason, "split": s == SPLIT_START})
     rows.sort(key=lambda x: (x["d"], x["split"], x["s"], x["name"]))
     return rows, errs
 

@@ -9,7 +9,7 @@
 사용: python read_attendance.py 출근부.pdf
 """
 import sys, os, re, json, subprocess, tempfile, datetime
-from collections import Counter
+from collections import Counter, OrderedDict
 import pypdf
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
@@ -267,11 +267,11 @@ def main():
                 if r["in"] and s < "12:00" and mins(r["in"]) > mins(s) + 5:
                     note.append(f"출근({r['in']})이 초과시작보다 늦음")
                 ot_rows.append([r["date"].strftime("%Y-%m-%d"), name, r["in"], r["out"], sh, r["memo"],
-                                s, e, job, conf["근로명령사유"], "O", " / ".join(note)])
+                                s, e, job, "O", None, " / ".join(note)])
                 ot_fill.append(YEL if note else None)
             elif memo_min:
                 ot_rows.append([r["date"].strftime("%Y-%m-%d"), name, r["in"], r["out"], sh, r["memo"],
-                                "", "", job, conf["근로명령사유"], "X", "비고란엔 초과인데 근태형태를 못 읽음 → 초과시작/종료 직접 입력 후 O로"])
+                                "", "", job, "X", None, "비고란엔 초과인데 근태형태를 못 읽음 → 초과시작/종료 직접 입력 후 O로"])
                 ot_fill.append(RED)
             elif r["shift"] and r["out"] and mins(r["out"]) - mins(r["shift"][1]) >= 60:
                 ref_rows.append([r["date"].strftime("%Y-%m-%d"), name, r["in"], r["out"], sh,
@@ -279,7 +279,7 @@ def main():
             if r["in"] and not r["shift"]:
                 ref_rows.append([r["date"].strftime("%Y-%m-%d"), name, r["in"], r["out"], sh,
                                  "근태형태를 읽지 못함 — 출근부 원본 확인"])
-    ot_rows.sort(key=lambda r: (r[0], r[6] == "16:30", r[1]))
+    ot_rows.sort(key=lambda r: (r[0], r[6] or "99", r[1]))
 
     outdir = os.path.join(ROOT, "결과", f"{ym[0]}년 {ym[1]}월")
     os.makedirs(outdir, exist_ok=True)
@@ -290,43 +290,99 @@ def main():
         print(f"  기존 입력표는 {os.path.basename(bak)} 로 보관했습니다.")
 
     wb = Workbook()
+    INPUT = PatternFill("solid", fgColor="E2EFDA")     # 원감이 직접 쓰는 칸
+
+    # ① 초과근무목록 (→ 명령부·일지) : 근무내용은 직접 기입
     ws = wb.active
     ws.title = "초과근무목록"
-    # 재정렬 후 색칠 다시 계산
-    fills = [RED if r[10] == "X" else (YEL if r[11] else None) for r in ot_rows]
+    fills = [RED if r[9] == "X" else (YEL if r[11] else None) for r in ot_rows]
     write_sheet(ws, ["날짜", "성명", "출근", "퇴근", "근태형태", "출근부 비고",
-                     "초과시작", "초과종료", "근무내용", "근로명령사유", "포함\n(O/X)", "확인필요"],
-                ot_rows, [12, 9, 8, 8, 13, 12, 10, 10, 16, 40, 8, 48], fills)
+                     "초과시작", "초과종료", "근무내용\n(직접 기입 → 명령부·일지)", "포함\n(O/X)", "초과시간\n(자동)", "확인필요"],
+                ot_rows, [12, 9, 8, 8, 13, 12, 10, 10, 26, 8, 10, 48], fills)
+    last = max(ws.max_row, 2) + 60
+    for i in range(2, last + 1):
+        ws[f"K{i}"] = f'=IF(OR(G{i}="",H{i}="",J{i}<>"O"),"",ROUND((H{i}-G{i})*24,2))'
+        ws[f"K{i}"].number_format = 'General"시간"'
+        ws[f"I{i}"].fill = INPUT
+        for c in "IK":
+            ws[f"{c}{i}"].border = BOX
+            ws[f"{c}{i}"].font = Font(name=F)
+            ws[f"{c}{i}"].alignment = Alignment(horizontal="center", vertical="center")
+    ws["I1"].fill = PatternFill("solid", fgColor="A9D08E")
     dv = DataValidation(type="list", formula1='"O,X"', allow_blank=True)
     ws.add_data_validation(dv)
-    dv.add(f"K2:K{max(ws.max_row, 2) + 50}")
-    ws.row_dimensions[1].height = 32
+    dv.add(f"J2:J{last}")
+    ws.row_dimensions[1].height = 34
+
+    # ② 근로명령사유 (→ 초과근로명령서) : 명령서 1장(날짜·시간대)마다 직접 작성
+    wsr = wb.create_sheet("근로명령사유")
+    groups = OrderedDict()
+    for r in ot_rows:
+        if r[9] == "O" and r[6]:
+            groups.setdefault((r[0], r[6], r[7]), []).append(r[1])
+    write_sheet(wsr, ["날짜", "초과시작", "초과종료", "초과근로대상자", "근로명령사유 (직접 작성 → 초과근로명령서)"],
+                [[d, s_, e_, ", ".join(ns), conf["근로명령사유"]] for (d, s_, e_), ns in groups.items()],
+                [12, 10, 10, 34, 70])
+    for i in range(2, wsr.max_row + 1):
+        wsr[f"E{i}"].fill = INPUT
+        wsr[f"E{i}"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        wsr.row_dimensions[i].height = 30
+    wsr["E1"].fill = PatternFill("solid", fgColor="A9D08E")
+    wsr.row_dimensions[1].height = 34
+
+    # ③ 초과근무대장 (→ 월별 대장) : 교사별 총근무시간 자동 합계
+    wsl = wb.create_sheet("초과근무대장")
+    names = list(OrderedDict((r[1], 1) for r in sorted(ot_rows, key=lambda r: list(staff).index(r[1]) if r[1] in staff else 999)))
+    write_sheet(wsl, ["순번", "직책", "성명", "총근무시간 (자동)"],
+                [[i + 1, staff.get(n, {}).get("직책", ""), n, None] for i, n in enumerate(names)], [8, 14, 14, 20])
+    for i in range(2, len(names) + 2):
+        wsl[f"D{i}"] = f'=SUMIFS(초과근무목록!K:K,초과근무목록!B:B,C{i},초과근무목록!J:J,"O")'
+        wsl[f"D{i}"].number_format = 'General"시간"'
+    t = len(names) + 2
+    wsl[f"C{t}"] = "합계"
+    wsl[f"D{t}"] = f"=SUM(D2:D{t - 1})"
+    wsl[f"D{t}"].number_format = 'General"시간"'
+    for c in "ABCD":
+        wsl[f"{c}{t}"].font = Font(name=F, bold=True)
+        wsl[f"{c}{t}"].border = BOX
+        wsl[f"{c}{t}"].fill = HDR
+        wsl[f"{c}{t}"].alignment = Alignment(horizontal="center", vertical="center")
 
     ws2 = wb.create_sheet("참고_미포함")
     write_sheet(ws2, ["날짜", "성명", "출근", "퇴근", "근태형태", "내용"], ref_rows, [12, 9, 8, 8, 13, 50])
     ws3 = wb.create_sheet("출근부인식결과")
-    write_sheet(ws3, ["날짜", "성명", "출근", "퇴근", "근태형태", "메모"], all_rows, [12, 9, 8, 8, 13, 14])
+    write_sheet(ws3, ["날짜", "성명", "출근", "퇴근", "근태형태", "출근부 비고"], all_rows, [12, 9, 8, 8, 13, 14])
 
     ws4 = wb.create_sheet("사용법")
     tips = [
-        "■ 이 입력표를 고친 뒤 [2_서류 만들기] 를 실행하면 모든 서류가 이 내용대로 다시 만들어집니다.",
-        "■ 초과근무목록 시트",
-        "   · 포함(O/X): X로 바꾸면 서류에서 빠집니다. 행을 새로 추가해도 됩니다(날짜·성명·초과시작·초과종료·포함=O 필수).",
-        "   · 초과시작/초과종료: 시각은 08:00 처럼 입력. 16:30 시작 건은 명령서·명령부가 자동으로 따로 만들어집니다.",
-        "   · 근무내용, 근로명령사유: 자유롭게 수정 (명령서는 같은 날짜 첫 줄의 사유를 사용).",
-        "   · 노란색 = 비고란 초과시간과 근태형태가 다르거나 비고란 메모가 없어 확인이 필요한 줄 (시간은 비고란 우선) / 빨간색 = 직접 입력이 필요한 줄",
-        "■ 참고_미포함 시트: 메모 없이 늦게 퇴근한 날 등. 인정할 건은 초과근무목록에 옮겨 적으세요.",
-        "■ 출근부인식결과 시트: OCR로 읽은 전체 출근부 (글자가 틀렸는지 확인용).",
-        "■ 직책·반·기본 근무내용은 상위 폴더의 [설정_교직원정보.xlsx] 에서 바꿉니다.",
+        "■ 출근부를 읽어 자동으로 채운 입력표입니다. 연두색 칸만 직접 쓰고 저장한 뒤 [2_서류 만들기] 를 누르세요.",
+        "",
+        "① 초과근무목록 시트 → 초과근무명령부 · 초과근무일지",
+        "   · 근무내용(연두색): 줄마다 직접 기입 (예: 서류준비, 추석행사준비, 시간외보육)",
+        "   · 포함(O/X): X로 바꾸면 서류에서 빠집니다. 줄을 새로 추가해도 됩니다 (날짜·성명·초과시작·초과종료·포함=O).",
+        "   · 노란 줄 = 출근부 비고와 근태형태가 달라 확인 필요 (시간은 비고란 우선) / 빨간 줄 = 시간을 직접 입력",
+        "",
+        "② 근로명령사유 시트 → 초과근로명령서",
+        "   · 명령서 1장(같은 날짜·같은 시간대)마다 한 줄. 연두색 칸에 사유를 직접 작성하세요.",
+        "   · ①에서 시간을 바꿔 새 시간대가 생기면 이 시트에 줄을 추가하세요 (없으면 기본 사유로 들어갑니다).",
+        "",
+        "③ 초과근무대장 시트 → 월별 초과근무대장",
+        "   · 교사별 총근무시간이 ①을 바탕으로 자동 합계됩니다. 확인만 하세요.",
+        "",
+        "■ 참고_미포함: 비고 없이 늦게 퇴근한 날 등 (인정할 건은 ①에 옮겨 적기)",
+        "■ 출근부인식결과: 읽어 들인 출근부 전체 (글자 확인용)",
+        "■ 직책·반·기본 근무내용·기본 사유는 [설정_교직원정보.xlsx] 에서 바꿉니다.",
     ]
-    for t in tips:
-        ws4.append([t])
-        ws4[ws4.max_row][0].font = Font(name=F, size=11)
+    for t_ in tips:
+        ws4.append([t_])
+        ws4[ws4.max_row][0].font = Font(name=F, size=11, bold=t_.startswith(("①", "②", "③", "■")))
     ws4.column_dimensions["A"].width = 120
+    wb.move_sheet("사용법", offset=-(len(wb.sheetnames) - 1))
+    wb.active = 1
     wb.save(out)
 
     n_chk = sum(1 for f in fills if f)
-    print(f"\n완료: {len(people)}명 인식, 초과근무 {sum(1 for r in ot_rows if r[10] == 'O')}건"
+    print(f"\n완료: {len(people)}명 인식, 초과근무 {sum(1 for r in ot_rows if r[9] == 'O')}건"
           + (f", 확인필요 {n_chk}건" if n_chk else "") + f", 참고 {len(ref_rows)}건")
     print(out)
     for nm, rows in people:
