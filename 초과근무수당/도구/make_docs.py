@@ -80,6 +80,48 @@ def text_box(dr, s, x0, x1, cy, size=42, align="c"):
         dr.text((x1 - 18, cy), s, font=f, fill=INK, anchor="rm")
 
 
+def text_fit(dr, s, x0, x1, y0, y1, size=40):
+    """긴 문장(근무내용 등)은 칸 안에서 2~3줄로 나눠 적음 — 칸 밖으로 넘치지 않게"""
+    s = str(s or "").strip()
+    w = (x1 - x0) - 24
+    if dr.textlength(s, font=font(size)) <= w or not s:
+        text_box(dr, s, x0, x1, (y0 + y1) / 2, size)
+        return
+    for nl in (2, 3):
+        for sz in range(size, 21, -2):
+            lines = wrap_words(dr, s, w, sz)
+            if len(lines) <= nl and sz * 1.2 * len(lines) <= (y1 - y0) - 8:
+                lh = sz * 1.2
+                top = (y0 + y1) / 2 - lh * (len(lines) - 1) / 2
+                for i, ln in enumerate(lines):
+                    dr.text(((x0 + x1) / 2, top + i * lh), ln, font=font(sz), fill=INK, anchor="mm")
+                return
+    text_box(dr, s, x0, x1, (y0 + y1) / 2, 22)
+
+
+def wrap_words(dr, s, width, size):
+    """띄어쓰기 단위로 줄바꿈 (한 단어가 너무 길면 글자 단위)"""
+    f = font(size)
+    lines, cur = [], ""
+    for word in s.split(" "):
+        cand = (cur + " " + word).strip()
+        if dr.textlength(cand, font=f) <= width:
+            cur = cand
+            continue
+        if cur:
+            lines.append(cur)
+        cur = ""
+        for ch in word:
+            if dr.textlength(cur + ch, font=f) > width:
+                lines.append(cur)
+                cur = ch
+            else:
+                cur += ch
+    if cur:
+        lines.append(cur)
+    return lines
+
+
 def wrap(dr, s, width, size):
     f = font(size)
     lines, cur = [], ""
@@ -349,7 +391,7 @@ def pages_register(items, ym):
             text_box(dr, f"{x['d'].month}. {x['d'].day}.", c[1], c[2], y, 40)
             text_box(dr, f"{x['s']}~{x['e']}", c[2], c[3], y, 38)
             text_box(dr, x["name"], c[3], c[4], y, 42)
-            text_box(dr, x["job"], c[4], c[5], y, 40)
+            text_fit(dr, x["job"], c[4], c[5], REG_ROWS[i], REG_ROWS[i + 1], 40)
             paste_sign(im, SIGS.get(x["name"]), c[5], c[6], REG_ROWS[i], REG_ROWS[i + 1])
         pages.append(im)
     return pages
@@ -379,7 +421,7 @@ def pages_journal(name, items, info, ym=None):
             text_box(dr, x["s"], c[2], c[3], y, 42)
             text_box(dr, x["e"], c[3], c[4], y, 42)
             text_box(dr, hm_txt(x["m"]), c[4], c[5], y, 42)
-            text_box(dr, x["job"], c[5], c[6], y, 40)
+            text_fit(dr, x["job"], c[5], c[6], JR_ROWS[i], JR_ROWS[i + 1], 40)
             paste_sign(im, SIGS.get(name), c[6], c[7], JR_ROWS[i], JR_ROWS[i + 1])
         if p == n - 1:
             tot = sum(x["m"] for x in items)
@@ -511,11 +553,15 @@ def generate(src, cascade=True):
     ym = (rows[0]["d"].year, rows[0]["d"].month)
     out = os.path.dirname(os.path.abspath(src))
 
-    # 이전 결과 정리 (예전 폴더 구조·교사별 모음 폴더 포함)
-    for d_ in OLD_OUT:
-        shutil.rmtree(os.path.join(out, d_), ignore_errors=True)
+    # 이전 결과 정리: 이 프로그램이 만든 일지 파일만 지움 (원감이 따로 저장한 파일은 그대로 둠)
     jdir = os.path.join(out, JOURNAL_DIR)
-    shutil.rmtree(jdir, ignore_errors=True)
+    if os.path.isdir(jdir):
+        for f in os.listdir(jdir):
+            if f.startswith("초과근무일지_") and f.lower().endswith((".pdf", ".docx")):
+                try:
+                    os.remove(os.path.join(jdir, f))
+                except OSError:
+                    pass
     cbase = os.path.join(ROOT, "결과", "교사별")
     if os.path.isdir(cbase):
         for t in os.listdir(cbase):
