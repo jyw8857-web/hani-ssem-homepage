@@ -163,7 +163,7 @@ def load_rows(path, conf):
     c_d, c_n, c_s, c_e = col("날짜"), col("성명"), col("초과시작"), col("초과종료")
     c_job, c_inc, c_rsn = col("근무내용"), col("포함"), col("근로명령사유")
 
-    day_reason = read_day_reasons(wb)      # 날짜별 직접 작성한 사유
+    slot_reason = read_slot_reasons(wb)    # {(날짜, 시작, 종료) 또는 (날짜, None, None): 직접 작성한 내용}
 
     rows, errs = [], []
     for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
@@ -181,12 +181,12 @@ def load_rows(path, conf):
             job = ""                      # 기본값은 '따로 적지 않음'으로 봄 → 일별 내용을 따라감
         rows.append({"d": d, "name": str(r[c_n]).strip(), "s": s, "e": e, "m": mins(e) - mins(s),
                      "job": job, "reason": None, "split": s == SPLIT_START})
-    # 일자별로 적은 내용 → 그날 초과근로명령서 사유 + 명령부·일지 근무내용에 똑같이
-    for d in {x["d"] for x in rows}:
-        day = [x for x in rows if x["d"] == d]
-        text = day_reason.get(d)
-        reason = text or auto_reason([x["job"] for x in day], conf)
-        for x in day:
+    # 일자·시간대별로 적은 내용 → 그 명령서 사유 + 해당 줄의 명령부·일지 근무내용에 똑같이
+    for key in {(x["d"], x["s"], x["e"]) for x in rows}:
+        grp = [x for x in rows if (x["d"], x["s"], x["e"]) == key]
+        text = slot_reason.get(key) or slot_reason.get((key[0], None, None))
+        reason = text or auto_reason([x["job"] for x in grp], conf)
+        for x in grp:
             x["reason"] = reason
             if not x["job"]:
                 x["job"] = text or conf["근무내용"]
@@ -200,23 +200,35 @@ def auto_reason(jobs, conf):
     return (", ".join(uniq) + "에 따른 초과근무") if uniq else conf["근로명령사유"]
 
 
-def read_day_reasons(wb):
-    """근로명령사유 시트 → {날짜: 직접 작성한 사유}  (예전 형식 날짜·시작·종료별 시트도 읽음)"""
+def read_slot_reasons(wb):
+    """근로명령사유 시트 → {(날짜, 시작, 종료): 내용}
+    시작·종료 열이 없는 예전 일자별 시트는 {(날짜, None, None): 내용} 으로 읽음 (그날 모든 시간대에 적용)"""
     out = {}
     if "근로명령사유" not in wb.sheetnames:
         return out
     ws = wb["근로명령사유"]
     head = [str(c.value or "").split(chr(10))[0].strip() for c in ws[1]]
-    ci = next((i for i, h in enumerate(head) if h.startswith(("일자별 내용", "근로명령사유"))), None)
+    ci = next((i for i, h in enumerate(head) if h.startswith(("명령 사유", "일자별 내용", "근로명령사유"))), None)
+    cs = next((i for i, h in enumerate(head) if h.startswith("초과시작")), None)
+    ce = next((i for i, h in enumerate(head) if h.startswith("초과종료")), None)
     if ci is None:
         return out
     for r in ws.iter_rows(min_row=2, values_only=True):
-        if r and r[0] and ci < len(r) and r[ci] and str(r[ci]).strip():
-            try:
-                out.setdefault(to_date(r[0]), str(r[ci]).strip())
-            except Exception:
-                pass
+        if not (r and r[0] and ci < len(r) and r[ci] and str(r[ci]).strip()):
+            continue
+        try:
+            d = to_date(r[0])
+        except Exception:
+            continue
+        if cs is not None and ce is not None and r[cs] and r[ce]:
+            out[(d, to_hm(r[cs]), to_hm(r[ce]))] = str(r[ci]).strip()
+        else:
+            out.setdefault((d, None, None), str(r[ci]).strip())
     return out
+
+
+def read_day_reasons(wb):   # 예전 이름 호환
+    return {k[0]: v for k, v in read_slot_reasons(wb).items() if k[1] is None}
 
 
 def kind(x):

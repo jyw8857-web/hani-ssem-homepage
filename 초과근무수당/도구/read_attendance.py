@@ -314,23 +314,23 @@ def main():
     dv.add(f"J2:J{last}")
     ws.row_dimensions[1].height = 34
 
-    # ② 근로명령사유 (→ 초과근로명령서) : 그달 초과근무가 있는 날마다 한 줄, 명령부 내용을 보고 직접 작성
+    # ② 근로명령사유 (→ 초과근로명령서) : 일자·시간대별(= 명령서 1장)마다 한 줄, 명령부를 보고 직접 작성
     wsr = wb.create_sheet("근로명령사유")
-    days = OrderedDict()
-    for r in ot_rows:
+    slots = OrderedDict()
+    for r in sorted(ot_rows, key=lambda r: (r[0], r[6] or "99", r[7] or "", r[1])):
         if r[9] == "O" and r[6]:
-            days.setdefault(r[0], OrderedDict()).setdefault(f"{r[6]}~{r[7]}", []).append(r[1])
-    summary = lambda g: " / ".join(f"{t} {', '.join(ns)}" for t, ns in g.items())
-    write_sheet(wsr, ["날짜", "그날 초과근무 (명령부)", "일자별 내용\n(명령서 사유 + 명령부·일지 근무내용)", "비워두면 들어갈 기본 사유"],
-                [[d, summary(g), "", conf["근로명령사유"]] for d, g in days.items()],
-                [12, 60, 50, 46])
+            slots.setdefault((r[0], r[6], r[7]), []).append(r[1])
+    write_sheet(wsr, ["날짜", "초과시작", "초과종료", "초과근로대상자",
+                      "명령 사유\n(직접 작성 → 명령서 사유 + 명령부·일지 근무내용)", "비워두면 들어갈 기본 사유"],
+                [[d, s_, e_, ", ".join(ns), "", conf["근로명령사유"]] for (d, s_, e_), ns in slots.items()],
+                [12, 10, 10, 34, 52, 44])
     for i in range(2, wsr.max_row + 1):
-        wsr[f"C{i}"].fill = INPUT
-        for c_ in "BCD":
+        wsr[f"E{i}"].fill = INPUT
+        for c_ in "DEF":
             wsr[f"{c_}{i}"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-        wsr[f"D{i}"].font = Font(name=F, color="888888")
-        wsr.row_dimensions[i].height = 34
-    wsr["C1"].fill = PatternFill("solid", fgColor="A9D08E")
+        wsr[f"F{i}"].font = Font(name=F, color="888888")
+        wsr.row_dimensions[i].height = 30
+    wsr["E1"].fill = PatternFill("solid", fgColor="A9D08E")
     wsr.row_dimensions[1].height = 34
 
     # ③ 초과근무대장 (→ 월별 대장) : 교사별 총근무시간 자동 합계
@@ -366,8 +366,8 @@ def main():
         "   · 노란 줄 = 출근부 비고와 근태형태가 달라 확인 필요 (시간은 비고란 우선) / 빨간 줄 = 시간을 직접 입력",
         "",
         "② 근로명령사유 시트 → 초과근로명령서",
-        "   · 그달 초과근무가 있는 날마다 한 줄. ①의 명령부 내용을 보고 연두색 칸에 그날 내용을 적으세요.",
-        "   · 여기 적은 내용이 그날 초과근로명령서 사유와 초과근무명령부·일지의 근무내용에 똑같이 들어갑니다.",
+        "   · 일자·시간대별(명령서 1장)마다 한 줄. ①의 명령부를 보고 연두색 칸에 명령 사유를 적으세요.",
+        "   · 적은 내용이 그 명령서의 사유와, 그 시간대 선생님들의 명령부·일지 근무내용에 똑같이 들어갑니다.",
         "   · ①에서 줄마다 근무내용을 따로 적으면 그 줄만 다르게 들어갑니다. 비워두면 기본값(시간외보육).",
         "",
         "③ 초과근무대장 시트 → 월별 초과근무대장",

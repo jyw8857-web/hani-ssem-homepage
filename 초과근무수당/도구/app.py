@@ -147,7 +147,7 @@ class App(tk.Tk):
         tv = ttk.Treeview(fr, columns=cols, show="headings", selectmode="extended")
         for c, w in zip(cols, widths):
             tv.heading(c, text=c)
-            tv.column(c, width=w, anchor=(anchors or {}).get(c, "center"), stretch=c in ("근무내용", "일자별 내용", "확인필요", "그날 초과근무 (명령부)"))
+            tv.column(c, width=w, anchor=(anchors or {}).get(c, "center"), stretch=c in ("근무내용", "명령 사유", "확인필요", "초과근로대상자"))
         sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
@@ -160,7 +160,7 @@ class App(tk.Tk):
     def make_list_tab(self):
         f = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text="① 초과근무명령부 · 근무내용")
-        ttk.Label(f, text="근무내용은 ② 일자별로 적은 내용이 자동으로 들어갑니다(↳ 표시). 특정 줄만 다르면 근무내용 칸을 더블클릭해 따로 적으세요. "
+        ttk.Label(f, text="근무내용은 ②에서 일자·시간대별로 적은 명령 사유가 자동으로 들어갑니다(↳ 표시). 특정 줄만 다르면 근무내용 칸을 더블클릭해 따로 적으세요. "
                           "포함 칸을 더블클릭하면 O/X가 바뀝니다. 노란 줄은 출근부 비고와 근태형태가 달라 확인이 필요한 줄입니다.", wraplength=950, foreground="#444").pack(anchor="w", pady=(0, 6))
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
@@ -180,18 +180,18 @@ class App(tk.Tk):
 
     def make_reason_tab(self):
         f = ttk.Frame(self.nb, padding=10)
-        self.nb.add(f, text="② 일자별 작성 (명령서 사유)")
-        ttk.Label(f, text="①의 명령부를 보고 초과근무가 있는 날마다 내용을 적습니다. 여기 적은 내용이 그날 초과근로명령서의 근로명령사유와 "
-                          "초과근무명령부·일지의 근무내용에 똑같이 자동으로 들어갑니다. 비워두면 기본 문장(회색)이 들어갑니다.", wraplength=950,
+        self.nb.add(f, text="② 명령 사유 (일자·시간대별)")
+        ttk.Label(f, text="①의 명령부를 보고 일자·시간대마다(초과근로명령서 1장마다) 명령 사유를 적습니다. 적은 내용이 그 명령서의 근로명령사유와, "
+                          "그 시간대 선생님들의 명령부·일지 근무내용에 똑같이 자동으로 들어갑니다. 비워두면 기본 문장(회색)이 들어갑니다.", wraplength=950,
                   foreground="#444").pack(anchor="w", pady=(0, 6))
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
-        ttk.Label(bar, text="선택한 날의 내용:").pack(side="left")
+        ttk.Label(bar, text="선택한 줄의 사유:").pack(side="left")
         self.bulk_rsn = ttk.Entry(bar, width=60, font=UI)
         self.bulk_rsn.pack(side="left", padx=6)
         ttk.Button(bar, text="한꺼번에 넣기", command=self.bulk_set_reason).pack(side="left")
-        tv = self.tree(f, ("날짜", "그날 초과근무 (명령부)", "일자별 내용", "구분"), (100, 470, 440, 70),
-                       {"그날 초과근무 (명령부)": "w", "일자별 내용": "w"})
+        tv = self.tree(f, ("날짜", "시간대", "초과근로대상자", "명령 사유", "구분"), (100, 130, 300, 520, 60),
+                       {"초과근로대상자": "w", "명령 사유": "w"})
         tv.tag_configure("auto", foreground="#8a8a8a")
         tv.bind("<Double-1>", self.on_reason_dbl)
         self.rv = tv
@@ -284,7 +284,13 @@ class App(tk.Tk):
                               "date": md.to_date(g("날짜")), "name": str(g("성명")).strip(),
                               "s": md.to_hm(g("초과시작")), "e": md.to_hm(g("초과종료")), "memo": g("출근부 비고") or "",
                               "job": "" if (g("근무내용") or "") == self.conf["근무내용"] else (g("근무내용") or ""), "inc": str(g("포함") or "").strip().upper(), "note": g("확인필요") or ""})
-        self.reasons = md.read_day_reasons(wb)      # {날짜: 직접 작성한 사유}
+        self.reasons = md.read_slot_reasons(wb)     # {(날짜, 시작, 종료): 직접 작성한 사유}
+        for (d, s_, e_), v in list(self.reasons.items()):
+            if s_ is None:                              # 예전 일자별 사유 → 그날 시간대마다 옮겨 담기
+                for key in self.slots():
+                    if key[0] == d:
+                        self.reasons.setdefault(key, v)
+                del self.reasons[(d, s_, e_)]
         wb.close()
         self.dirty = False
         self.render_all()
@@ -298,24 +304,24 @@ class App(tk.Tk):
         return sum(md.mins(x["e"]) - md.mins(x["s"]) for x in self.rows if x["inc"] == "O" and x["s"] and x["e"])
 
     # ------------------------------------------------------------ 표 그리기
-    def days(self):
-        """{날짜: {"시작~종료": [이름…]}} — 포함=O 인 명령부 줄 기준"""
+    def slots(self):
+        """{(날짜, 시작, 종료): [이름…]} — 초과근로명령서 1장 = 1칸 (포함=O 인 줄 기준)"""
         g = OrderedDict()
-        for x in sorted(self.rows, key=lambda x: (x["date"], x["s"] or "99", x["name"])):
+        for x in sorted(self.rows, key=lambda x: (x["date"], x["s"] or "99", x["e"] or "", x["name"])):
             if x["inc"] == "O" and x["s"] and x["e"]:
-                g.setdefault(x["date"], OrderedDict()).setdefault(f"{x['s']}~{x['e']}", []).append(x["name"])
+                g.setdefault((x["date"], x["s"], x["e"]), []).append(x["name"])
         return g
 
-    def day_summary(self, d):
-        return " / ".join(f"{t} {', '.join(ns)}" for t, ns in self.days().get(d, {}).items())
+    def slot_auto(self, key):
+        """그 칸을 비워둘 때 명령서에 들어갈 문장 (줄마다 따로 적은 근무내용이 있으면 그것으로)"""
+        return md.auto_reason([x["job"] for x in self.rows if (x["date"], x["s"], x["e"]) == key and x["inc"] == "O"], self.conf)
 
-    def day_auto(self, d):
-        """그날 일자별 내용을 비워둘 때 명령서에 들어갈 문장 (줄마다 따로 적은 근무내용이 있으면 그것으로)"""
-        return md.auto_reason([x["job"] for x in self.rows if x["date"] == d and x["inc"] == "O"], self.conf)
+    def inherited(self, x):
+        return self.reasons.get((x["date"], x["s"], x["e"])) or self.conf["근무내용"]
 
     def job_shown(self, x):
-        """① 표의 근무내용: 따로 적었으면 그대로, 아니면 ↳ 일자별 내용(없으면 기본값)"""
-        return x["job"] if x["job"] else "↳ " + (self.reasons.get(x["date"]) or self.conf["근무내용"])
+        """① 표의 근무내용: 따로 적었으면 그대로, 아니면 ↳ ②의 명령 사유(없으면 기본값)"""
+        return x["job"] if x["job"] else "↳ " + self.inherited(x)
 
     def render_all(self):
         WD = "월화수목금토일"
@@ -327,11 +333,14 @@ class App(tk.Tk):
                 f"{x['date'].month}.{x['date'].day}({WD[x['date'].weekday()]})", x["name"],
                 f"{x['s']}~{x['e']}" if m else "(시간 없음)", hours(m) if m else "", x["memo"], self.job_shown(x), x["inc"], x["note"]))
         self.rv.delete(*self.rv.get_children())
-        self.rkeys = list(self.days())
-        for k, d in enumerate(self.rkeys):
-            mine = self.reasons.get(d)
+        sl = self.slots()
+        self.rkeys = list(sl)
+        for k, key in enumerate(self.rkeys):
+            d, s_, e_ = key
+            mine = self.reasons.get(key)
             self.rv.insert("", "end", iid=str(k), tags=(() if mine else ("auto",)), values=(
-                f"{d.month}.{d.day}({WD[d.weekday()]})", self.day_summary(d), mine or self.day_auto(d), "직접" if mine else "자동"))
+                f"{d.month}.{d.day}({WD[d.weekday()]})", f"{s_}~{e_}", ", ".join(sl[key]),
+                mine or self.slot_auto(key), "직접" if mine else "자동"))
         self.gv.delete(*self.gv.get_children())
         tot = OrderedDict()
         for nm in self.staff:
@@ -384,7 +393,10 @@ class App(tk.Tk):
                 if md.mins(e) <= md.mins(s):
                     messagebox.showwarning("시간", "끝나는 시각이 시작보다 늦어야 합니다.")
                     return
+                old = self.reasons.get((x["date"], x["s"], x["e"]))
                 x["s"], x["e"], x["note"], x["time_changed"] = s, e, "", True
+                if old and (x["date"], s, e) not in self.reasons:
+                    self.reasons[(x["date"], s, e)] = old          # 새 시간대로 사유를 옮김
                 if x["inc"] != "O":
                     x["inc"] = "O"
                 self.changed()
@@ -392,10 +404,9 @@ class App(tk.Tk):
         elif name == "근무내용":
             def done(v):
                 v = v[2:].strip() if v.startswith("↳ ") else v
-                inherited = self.reasons.get(x["date"]) or self.conf["근무내용"]
-                x["job"] = "" if (not v or v == inherited) else v     # 비우거나 같으면 일자별 내용을 따라감
+                x["job"] = "" if (not v or v == self.inherited(x)) else v     # 비우거나 같으면 ②의 사유를 따라감
                 self.changed()
-            self.edit_cell(self.lv, iid, "근무내용", x["job"] or (self.reasons.get(x["date"]) or self.conf["근무내용"]), done)
+            self.edit_cell(self.lv, iid, "근무내용", x["job"] or self.inherited(x), done)
 
     def on_reason_dbl(self, ev):
         iid, col = self.rv.identify_row(ev.y), self.rv.identify_column(ev.x)
@@ -404,12 +415,12 @@ class App(tk.Tk):
         key = self.rkeys[int(iid)]
 
         def done(v):
-            if v and v != self.day_auto(key):
+            if v and v != self.slot_auto(key):
                 self.reasons[key] = v
             else:
                 self.reasons.pop(key, None)       # 비우면 자동 문장
             self.changed()
-        self.edit_cell(self.rv, iid, "일자별 내용", self.reasons.get(key) or self.day_auto(key), done)
+        self.edit_cell(self.rv, iid, "명령 사유", self.reasons.get(key) or self.slot_auto(key), done)
 
     def add_row(self):
         if not self.path:
@@ -478,7 +489,7 @@ class App(tk.Tk):
     def bulk_set_reason(self):
         v, sel = self.bulk_rsn.get().strip(), self.rv.selection()
         if not sel or not v:
-            messagebox.showinfo("근로명령사유", "표에서 날짜를 고르고 사유를 적은 뒤 누르세요.")
+            messagebox.showinfo("명령 사유", "표에서 줄(일자·시간대)을 고르고 사유를 적은 뒤 누르세요.")
             return
         for iid in sel:
             self.reasons[self.rkeys[int(iid)]] = v
@@ -539,10 +550,13 @@ class App(tk.Tk):
                 wr.delete_rows(2, wr.max_row)
         else:
             wr = wb.create_sheet("근로명령사유")
-        for j, h in enumerate(["날짜", "그날 초과근무 (명령부)", "일자별 내용 (명령서 사유 + 명령부·일지 근무내용)", "비워두면 들어갈 기본 사유"], start=1):
+        for j in range(1, max(wr.max_column, 6) + 1):
+            wr.cell(row=1, column=j, value=None)
+        for j, h in enumerate(["날짜", "초과시작", "초과종료", "초과근로대상자",
+                               "명령 사유 (직접 작성 → 명령서 사유 + 명령부·일지 근무내용)", "비워두면 들어갈 기본 사유"], start=1):
             wr.cell(row=1, column=j, value=h)
-        for d in self.days():
-            wr.append([d.isoformat(), self.day_summary(d), self.reasons.get(d, ""), self.day_auto(d)])
+        for (d, s_, e_), names in self.slots().items():
+            wr.append([d.isoformat(), s_, e_, ", ".join(names), self.reasons.get((d, s_, e_), ""), self.slot_auto((d, s_, e_))])
         wb.save(self.path)
         self.dirty = False
 
