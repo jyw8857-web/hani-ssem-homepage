@@ -21,6 +21,9 @@ UI = ("맑은 고딕", 10)
 UIB = ("맑은 고딕", 10, "bold")
 TITLE = ("맑은 고딕", 15, "bold")
 ACC = "#c9581a"
+EDGE = next((e for e in (os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+                         os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"))
+             if os.path.exists(e)), None)
 
 
 def run_script(args):
@@ -692,7 +695,7 @@ class App(tk.Tk):
             os.startfile(p, "print")
             self.set_status("프린터로 보냈습니다: " + os.path.basename(p))
         except OSError:
-            os.startfile(p)
+            self.open(p)
             messagebox.showinfo("인쇄", "PDF가 열렸습니다. 열린 화면에서 Ctrl+P 로 인쇄하세요.")
 
     def phone_sync(self, quiet=False):
@@ -758,7 +761,11 @@ class App(tk.Tk):
     # ------------------------------------------------------------ 열기
     def open(self, p):
         if p and os.path.exists(p):
-            os.startfile(p)
+            if p.lower().endswith(".pdf") and EDGE:
+                # Acrobat 은 그림으로 된 PDF를 열 때 'Font Capture' 오류 창이 뜰 수 있어 Edge로 엶 (Ctrl+P 로 인쇄)
+                subprocess.Popen([EDGE, os.path.abspath(p)])
+            else:
+                os.startfile(p)
         else:
             messagebox.showinfo("없음", "아직 만들어지지 않았습니다.")
 
