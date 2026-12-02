@@ -405,17 +405,31 @@ JR_COL = [241, 386, 583, 851, 1107, 1387, 1891, 2070, 2248]
 def pages_journal(name, items, info, ym=None):
     """초과근무일지 (교사별). items 가 여러 달이면(누적 일지) 이어서 적고 맨 끝에 이번 달 합계 + 누계"""
     items = sorted(items, key=lambda x: (x["d"], x["s"]))
+    # 달마다 끝에 'M월 계' 줄을 넣어 9월 → 10월 → 11월 … 순서로 쭉 이어 적음
+    lines, run = [], 0
+    for k in sorted({(x["d"].year, x["d"].month) for x in items}):
+        mi = [x for x in items if (x["d"].year, x["d"].month) == k]
+        lines += mi
+        run += sum(x["m"] for x in mi)
+        lines.append({"sub": k, "m": sum(x["m"] for x in mi), "n": len(mi), "run": run})
     pages = []
-    n = max(1, -(-len(items) // 16))
+    n = max(1, -(-len(lines) // 16))
     for p in range(n):
         im = form("일지")
         dr = Rec(im)
         dr.text((400, 786), info.get("반", ""), font=font(42), fill=INK, anchor="lm")
         dr.text((742, 786), info.get("직책", ""), font=font(42), fill=INK, anchor="lm")
         dr.text((1105, 786), name, font=font(42), fill=INK, anchor="lm")
-        for i, x in enumerate(items[p * 16:(p + 1) * 16]):
+        for i, x in enumerate(lines[p * 16:(p + 1) * 16]):
             y = (JR_ROWS[i] + JR_ROWS[i + 1]) / 2
             c = JR_COL
+            if "sub" in x:                     # 월 소계 줄
+                text_box(dr, f"{x['sub'][1]}월 계", c[1], c[2], y, 38)
+                text_box(dr, "월 합계", c[2], c[3], y, 38)
+                text_box(dr, f"{x['n']}회", c[3], c[4], y, 38)
+                text_box(dr, hm_txt(x["m"]), c[4], c[5], y, 42)
+                text_fit(dr, f"누계 {hm_txt(x['run'])}", c[5], c[6], JR_ROWS[i], JR_ROWS[i + 1], 38)
+                continue
             text_box(dr, kind(x), c[0] + 6, c[1], y, 34)
             text_box(dr, f"{x['d'].month}. {x['d'].day}.", c[1], c[2], y, 40)
             text_box(dr, x["s"], c[2], c[3], y, 42)
