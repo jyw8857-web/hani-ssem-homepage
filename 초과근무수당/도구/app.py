@@ -260,7 +260,7 @@ class App(tk.Tk):
         self.pick_month(force=True)
 
     def pick_month(self, force=False):
-        if not force and self.dirty and not messagebox.askyesno("저장 안 됨", "고친 내용을 저장하지 않았습니다. 버리고 다른 달을 열까요?"):
+        if not force and self.dirty and not self.autosave(quiet=False):
             self.month_cb.set(os.path.basename(os.path.dirname(self.path)))
             return
         self.load(self.months[self.month_cb.current()][2])
@@ -531,13 +531,36 @@ class App(tk.Tk):
         sel_l, sel_r = self.lv.selection(), self.rv.selection()
         self.dirty = True
         self.render_all()
+        if getattr(self, "_auto_id", None):
+            self.after_cancel(self._auto_id)
+        self._auto_id = self.after(1500, self.autosave)     # 고치고 1.5초 뒤 입력표에 자동 저장
         for s in sel_l:
             if self.lv.exists(s):
                 self.lv.selection_add(s)
         for s in sel_r:
             if self.rv.exists(s):
                 self.rv.selection_add(s)
-        self.set_status("고친 내용이 있습니다. [저장하고 서류 만들기]를 누르세요.")
+        self.set_status("고친 내용은 자동으로 저장됩니다. 서류에 반영하려면 [저장하고 서류 만들기]를 누르세요.")
+
+    def autosave(self, quiet=True):
+        """고친 내용을 입력표에 바로 저장 (앱을 닫아도 사유가 남게). 실패하면 False"""
+        self._auto_id = None
+        if not (self.dirty and self.path):
+            return True
+        try:
+            self.save()
+        except PermissionError:
+            if not quiet:
+                messagebox.showwarning("저장 안 됨", "입력표가 엑셀에서 열려 있어 저장하지 못했습니다. 엑셀을 닫고 다시 해 주세요.")
+            else:
+                self.set_status("입력표가 엑셀에서 열려 있어 자동 저장을 못 했습니다. 엑셀을 닫아 주세요.")
+            return False
+        except Exception as ex:
+            if not quiet:
+                messagebox.showwarning("저장 안 됨", f"저장하지 못했습니다: {ex}")
+            return False
+        self.set_status(f"자동 저장됨 ({datetime.datetime.now():%H:%M}) · 서류에 반영하려면 [저장하고 서류 만들기]")
+        return True
 
     # ------------------------------------------------------------ 저장 · 서류
     def save(self):
@@ -677,6 +700,8 @@ class App(tk.Tk):
         return n
 
     def new_month(self):
+        if self.dirty and not self.autosave(quiet=False):
+            return
         pdf = filedialog.askopenfilename(title="월별 출근부 PDF 선택", filetypes=[("PDF", "*.pdf")],
                                          initialdir=os.path.join(ROOT, "출근부넣기"))
         if not pdf:
@@ -720,10 +745,38 @@ class App(tk.Tk):
         self.open(os.path.join(os.path.dirname(self.path), rel) if rel else os.path.dirname(self.path))
 
     def on_close(self):
-        if self.dirty and not messagebox.askyesno("저장 안 됨", "고친 내용을 저장하지 않았습니다. 그냥 닫을까요?"):
-            return
+        if self.dirty and not self.autosave(quiet=False):      # 닫을 때 자동 저장
+            if not messagebox.askyesno("저장 안 됨", "저장하지 못했습니다. 그래도 닫을까요? (고친 내용이 사라집니다)"):
+                return
         self.destroy()
 
 
+def single_instance():
+    """앱 창은 하나만: 이미 떠 있으면 그 창을 앞으로 가져오고 새 창은 열지 않음
+    (창이 여러 개면 한 창에 적은 사유를 다른 창이 덮어쓸 수 있음)"""
+    try:
+        import ctypes
+        k, u = ctypes.windll.kernel32, ctypes.windll.user32
+        single_instance.h = k.CreateMutexW(None, False, "Local/AraOvertimeHelperApp".replace("/", chr(92)))
+        if k.GetLastError() != 183:          # ERROR_ALREADY_EXISTS 아님 → 첫 창
+            return True
+        found = []
+        def cb(h, _):
+            n = u.GetWindowTextLengthW(h)
+            b = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(h, b, n + 1)
+            if b.value.startswith("초과근무 도우미 -") and u.IsWindowVisible(h):
+                found.append(h)
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(cb), 0)
+        for h in found[:1]:
+            u.ShowWindow(h, 9)
+            u.SetForegroundWindow(h)
+        return not found
+    except Exception:
+        return True
+
+
 if __name__ == "__main__":
-    App().mainloop()
+    if single_instance():
+        App().mainloop()
