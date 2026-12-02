@@ -528,6 +528,17 @@ def journal_start(conf):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
+def journal_from(conf, ym):
+    """ym 달 일지가 몇 월부터 이어지는지: 설정 '일지 시작월'(2026-09)부터, 학년도(3월~다음 해 2월) 안에서 누적.
+    예) 2026-09 시작 → 9·10·11·12·1·2월까지 한 일지로 쭉 이어지고, 3월부터는 새 일지"""
+    y, m = ym
+    school = (y, 3) if m >= 3 else (y - 1, 3)
+    start = journal_start(conf)
+    if not start or start > tuple(ym):
+        return tuple(ym)
+    return max(start, school)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     src = args[0] if args else newest_input()
@@ -597,10 +608,10 @@ def generate(src, cascade=True):
                   os.path.join(out, "2_초과근무명령부.pdf"))
 
     # 3. 초과근무일지 (교사별, 일지 시작월부터 이번 달까지 이어서 누적)
-    start = journal_start(conf)
+    start = journal_from(conf, ym)
     jrows = list(rows)
     jmonths = [ym]
-    if start:
+    if start < tuple(ym):
         for k, pth in month_inputs():
             if start <= k < tuple(ym):
                 try:

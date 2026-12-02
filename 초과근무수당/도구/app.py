@@ -208,9 +208,11 @@ class App(tk.Tk):
     def make_docs_tab(self):
         f = ttk.Frame(self.nb, padding=16)
         self.nb.add(f, text="④ 서류 보기 · 인쇄")
-        ttk.Label(f, text="[저장하고 서류 만들기]를 누르면 아래 서류가 새로 만들어집니다. 초과근무일지는 시작월(설정)부터 이어서 누적됩니다. "
+        ttk.Label(f, text="[저장하고 서류 만들기]를 누르면 아래 서류가 새로 만들어집니다. "
                           "(PDF는 인쇄용, 같은 이름의 워드 파일은 직접 수정용)", wraplength=950,
-                  foreground="#444").pack(anchor="w", pady=(0, 12))
+                  foreground="#444").pack(anchor="w", pady=(0, 4))
+        self.jinfo = ttk.Label(f, text="", font=UIB, foreground=ACC, wraplength=950)
+        self.jinfo.pack(anchor="w", pady=(0, 12))
         self.doc_btns = ttk.Frame(f)
         self.doc_btns.pack(anchor="w", fill="x")
         items = [("전체 인쇄용 PDF (원 보관)", "0_전체 인쇄용.pdf"), ("초과근로명령서 (전체)", "1_초과근로명령서.pdf"),
@@ -300,7 +302,21 @@ class App(tk.Tk):
         chk = sum(1 for x in self.rows if x["note"])
         self.info.config(text=f"{os.path.basename(os.path.dirname(path))} · 초과근무 {n}건 · 총 {hours(self.total())}"
                               + (f" · 확인 필요 {chk}건 (노란 줄)" if chk else "") + f"   [{path}]")
+        self.show_journal_range()
         self.set_status("")
+
+    def show_journal_range(self):
+        """④ 탭: 이 달 초과근무일지가 몇 월부터 이어지는지 (9월~다음 해 2월까지 한 일지로 누적)"""
+        try:
+            m = re.search(r"(\d{4})년 (\d{1,2})월", os.path.basename(os.path.dirname(self.path)))
+            ym = (int(m.group(1)), int(m.group(2)))
+            st = md.journal_from(self.conf, ym)
+            have = [f"{k[1]}월" for k, _ in md.month_inputs() if st <= k <= ym]
+            end = (st[0] + 1, 2) if st[1] >= 3 else (st[0], 2)
+            self.jinfo.config(text=(f"초과근무일지(교사별): {st[0]}년 {st[1]}월 ~ {end[0]}년 2월까지 한 일지로 쭉 이어서 누적 · "
+                                    f"이 달 일지에 들어가는 달: {', '.join(have)}"))
+        except Exception:
+            self.jinfo.config(text="")
 
     def total(self):
         return sum(md.mins(x["e"]) - md.mins(x["s"]) for x in self.rows if x["inc"] == "O" and x["s"] and x["e"])
