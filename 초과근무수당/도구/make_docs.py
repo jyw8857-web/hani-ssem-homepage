@@ -19,6 +19,7 @@ import pypdf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from docx_out import save_docx
 WITH_DOCX = True
+ONLINE = "--online" in sys.argv   # 온라인 서명 페이지용 폴더(기본 끔)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -458,10 +459,13 @@ def main():
 
     # 서명 페이지(온라인) 업로드용: 서류 쪽 그림 + 자료.json
     up = os.path.join(out, UPLOAD_DIR)
-    os.makedirs(up, exist_ok=True)
+    if ONLINE:
+        os.makedirs(up, exist_ok=True)
     cnt = {"n": 0}
 
     def jpgs(pages, prefix):
+        if not ONLINE:
+            return []
         names = []
         for im in pages:
             cnt["n"] += 1
@@ -550,8 +554,9 @@ def main():
             "rows": [{"date": x["d"].isoformat(), "d": f"{x['d'].month}. {x['d'].day}.({WD[x['d'].weekday()]})",
                       "s": x["s"], "e": x["e"], "min": x["m"], "job": str(x["job"]), "kind": kind(x),
                       "split": x["split"]} for x in it]})
-    with open(os.path.join(up, "자료.json"), "w", encoding="utf-8") as fp:
-        json.dump(payload, fp, ensure_ascii=False, indent=1)
+    if ONLINE:
+        with open(os.path.join(up, "자료.json"), "w", encoding="utf-8") as fp:
+            json.dump(payload, fp, ensure_ascii=False, indent=1)
     for f in os.listdir(out):
         if f.startswith("서명요청 자료") and f.endswith(".json"):
             os.remove(os.path.join(out, f))
