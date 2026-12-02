@@ -319,10 +319,12 @@ class App(tk.Tk):
         return md.auto_reason([x["job"] for x in self.rows if (x["date"], x["s"], x["e"]) == key and x["inc"] == "O"], self.conf)
 
     def inherited(self, x):
-        return self.reasons.get((x["date"], x["s"], x["e"])) or self.conf["근무내용"]
+        """따로 적지 않은 줄의 근무내용 = 그 일자·시간대의 명령 사유 (비어 있으면 기본 사유)"""
+        key = (x["date"], x["s"], x["e"])
+        return self.reasons.get(key) or self.slot_auto(key)
 
     def job_shown(self, x):
-        """① 표의 근무내용: 따로 적었으면 그대로, 아니면 ↳ ②의 명령 사유(없으면 기본값)"""
+        """① 표의 근무내용: 따로 적었으면 그대로, 아니면 ↳ ②의 명령 사유(없으면 기본 사유)"""
         return x["job"] if x["job"] else "↳ " + self.inherited(x)
 
     def render_all(self):

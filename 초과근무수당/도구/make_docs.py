@@ -189,7 +189,7 @@ def load_rows(path, conf):
         for x in grp:
             x["reason"] = reason
             if not x["job"]:
-                x["job"] = text or conf["근무내용"]
+                x["job"] = reason             # 근무내용 = 명령 사유 (명령부·일지 모두 같은 문장)
     rows.sort(key=lambda x: (x["d"], x["split"], x["s"], x["name"]))
     return rows, errs
 
