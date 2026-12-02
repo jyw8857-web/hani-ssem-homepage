@@ -446,8 +446,6 @@ def pages_ledger(totals, staff, ym):
             text_box(dr, staff.get(nm, {}).get("직책", ""), LG_COL[1], LG_COL[2], y, 44)
             text_box(dr, nm, LG_COL[2], LG_COL[3], y, 46)
             text_box(dr, hours_txt(totals[nm]), LG_COL[3], 2125, y, 48, align="r")
-        if p == last:
-            dr.text((2242, 3195), f"합계 : {hm_txt(sum(totals.values()))}", font=font(42), fill=INK, anchor="rm")
         pages.append(im)
     return pages
 
