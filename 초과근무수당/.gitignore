@@ -9,3 +9,6 @@
 __pycache__/
 *.pyc
 *.lnk
+도구/_설명서그림/
+초과근무 도우미 사용설명서.*
+도구/app_settings.json

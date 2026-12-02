@@ -43,6 +43,38 @@ def month_files():
     return sorted(res, reverse=True)
 
 
+PREF = os.path.join(HERE, "app_settings.json")
+
+
+def load_pref(k, default):
+    import json
+    try:
+        return json.load(open(PREF, encoding="utf-8")).get(k, default)
+    except Exception:
+        return default
+
+
+def save_pref(k, v):
+    import json
+    try:
+        d = json.load(open(PREF, encoding="utf-8"))
+    except Exception:
+        d = {}
+    d[k] = v
+    json.dump(d, open(PREF, "w", encoding="utf-8"), ensure_ascii=False)
+
+
+def onedrive_dir():
+    for p in (os.environ.get("OneDrive"), os.environ.get("OneDriveConsumer"), os.path.expanduser("~/OneDrive")):
+        if p and os.path.isdir(p):
+            return p
+    return None
+
+
+def phone_root(od):
+    return os.path.join(od, "초과근무 서류") if od else None
+
+
 def hours(m):
     h = m / 60
     return f"{int(h)}시간" if h == int(h) else f"{h:g}시간"
@@ -103,8 +135,7 @@ class App(tk.Tk):
 
         bot = ttk.Frame(self, padding=(14, 4, 14, 12))
         bot.pack(fill="x")
-        self.prog = ttk.Progressbar(bot, mode="indeterminate", length=160)
-        self.prog.pack(side="left")
+        self.prog = ttk.Progressbar(bot, mode="indeterminate", length=160)   # 작업 중에만 보임
         self.status = ttk.Label(bot, text="", padding=(10, 0))
         self.status.pack(side="left", fill="x", expand=True)
         self.make_btn = ttk.Button(bot, text="저장하고 서류 만들기", style="Big.TButton", command=self.save_and_make)
@@ -137,7 +168,10 @@ class App(tk.Tk):
         self.bulk_job = ttk.Entry(bar, width=40, font=UI)
         self.bulk_job.pack(side="left", padx=6)
         ttk.Button(bar, text="한꺼번에 넣기", command=self.bulk_set_job).pack(side="left")
-        ttk.Label(bar, text="  (Ctrl/Shift+클릭으로 여러 줄 선택)", foreground="#777").pack(side="left")
+        ttk.Button(bar, text="선택 줄 삭제", command=self.delete_rows).pack(side="right")
+        ttk.Button(bar, text="＋ 줄 추가", command=self.add_row).pack(side="right", padx=6)
+        ttk.Label(f, text="초과시간대 칸을 더블클릭하면 시간을 고칠 수 있습니다 (예: 18:00~19:30).  (Ctrl/Shift+클릭으로 여러 줄 선택)",
+                  foreground="#777").pack(anchor="w", pady=(0, 4))
         tv = self.tree(f, ("날짜", "성명", "초과시간대", "시간", "출근부 비고", "근무내용", "포함", "확인필요"),
                        (100, 80, 120, 70, 100, 260, 50, 330), {"근무내용": "w", "확인필요": "w"})
         tv.bind("<Double-1>", self.on_list_dbl)
@@ -181,10 +215,32 @@ class App(tk.Tk):
         for i, (label, rel) in enumerate(items):
             b = ttk.Button(self.doc_btns, text=label, width=30, command=lambda r=rel: self.open_out(r))
             b.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12), pady=5)
-        ttk.Separator(f).pack(fill="x", pady=14)
         ttk.Button(f, text="교사별 폴더 (선생님별·달별 모아 보기)", width=40,
-                   command=lambda: self.open(os.path.join(ROOT, "결과", "교사별"))).pack(anchor="w")
-        ttk.Label(f, text="\n출력 후: 초과근무명령부·일지의 근무자 칸에 선생님 서명 → 원장 결재", foreground="#444").pack(anchor="w")
+                   command=lambda: self.open(os.path.join(ROOT, "결과", "교사별"))).pack(anchor="w", pady=(8, 0))
+
+        ttk.Separator(f).pack(fill="x", pady=14)
+        ttk.Label(f, text="확인하고 인쇄하기", font=UIB).pack(anchor="w")
+        pr = ttk.Frame(f)
+        pr.pack(anchor="w", pady=6)
+        ttk.Button(pr, text="미리보기 (전체 서류)", width=22, command=lambda: self.open_out("0_전체 인쇄용.pdf")).pack(side="left")
+        ttk.Button(pr, text="전체 인쇄", width=16, command=lambda: self.print_out("0_전체 인쇄용.pdf")).pack(side="left", padx=8)
+        ttk.Button(pr, text="교사별 서명용만 인쇄", width=24,
+                   command=lambda: self.print_out(os.path.join("5_교사별", "_교사별 서명용 전체(인쇄용).pdf"))).pack(side="left")
+        ttk.Label(f, text="출력 후: 초과근무명령부·일지의 근무자 칸에 선생님 서명 → 원장 결재", foreground="#444").pack(anchor="w", pady=(4, 0))
+
+        ttk.Separator(f).pack(fill="x", pady=14)
+        ttk.Label(f, text="핸드폰과 연동 (OneDrive)", font=UIB).pack(anchor="w")
+        self.od = onedrive_dir()
+        ph = ttk.Frame(f)
+        ph.pack(anchor="w", pady=6)
+        self.auto_phone = tk.BooleanVar(value=load_pref("auto_phone", bool(self.od)))
+        ttk.Checkbutton(ph, text="서류를 만들 때마다 OneDrive에도 자동 저장", variable=self.auto_phone,
+                        command=lambda: save_pref("auto_phone", self.auto_phone.get())).pack(side="left")
+        ttk.Button(ph, text="지금 핸드폰으로 보내기", command=self.phone_sync).pack(side="left", padx=10)
+        ttk.Button(ph, text="OneDrive 폴더 열기", command=lambda: self.open(phone_root(self.od))).pack(side="left")
+        ttk.Label(f, text=("핸드폰의 OneDrive 앱 → '초과근무 서류' 폴더에서 PDF를 보고, 인쇄하고, 카톡으로 보낼 수 있습니다."
+                           if self.od else "이 컴퓨터에서 OneDrive를 찾지 못했습니다. OneDrive에 로그인하면 사용할 수 있습니다."),
+                  foreground="#444").pack(anchor="w")
         return f
 
     # ------------------------------------------------------------ 달 불러오기
@@ -218,14 +274,15 @@ class App(tk.Tk):
         ws = wb["초과근무목록"]
         head = [str(c.value or "").split("\n")[0].strip() for c in ws[1]]
         col = lambda n: next((i for i, h in enumerate(head) if h.startswith(n)), None)
-        c = {k: col(k) for k in ("날짜", "성명", "초과시작", "초과종료", "출근부 비고", "근무내용", "포함", "확인필요")}
-        self.cols = c
+        c = {k: col(k) for k in ("날짜", "성명", "초과시작", "초과종료", "출근부 비고", "근무내용", "포함", "초과시간", "확인필요")}
+        self.cols, self.ncols = c, len(head)
         self.rows = []
         for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             if not r or not r[c["날짜"]] or not r[c["성명"]]:
                 continue
             g = lambda k: (r[c[k]] if c[k] is not None and c[k] < len(r) else None)
-            self.rows.append({"row": i, "date": md.to_date(g("날짜")), "name": str(g("성명")).strip(),
+            self.rows.append({"row": i, "raw": list(r) + [None] * (len(head) - len(r)),
+                              "date": md.to_date(g("날짜")), "name": str(g("성명")).strip(),
                               "s": md.to_hm(g("초과시작")), "e": md.to_hm(g("초과종료")), "memo": g("출근부 비고") or "",
                               "job": g("근무내용") or "", "inc": str(g("포함") or "").strip().upper(), "note": g("확인필요") or ""})
         self.reasons = {}
@@ -311,6 +368,21 @@ class App(tk.Tk):
         if name == "포함":
             x["inc"] = "X" if x["inc"] == "O" else "O"
             self.changed()
+        elif name == "초과시간대":
+            def done_t(v):
+                m = re.match(r"\s*(\d{1,2})[:.]?(\d{2})\s*[~\-]\s*(\d{1,2})[:.]?(\d{2})\s*$", v)
+                if not m:
+                    messagebox.showwarning("시간 형식", "18:00~19:30 처럼 적어 주세요.")
+                    return
+                s, e = f"{int(m.group(1)):02d}:{m.group(2)}", f"{int(m.group(3)):02d}:{m.group(4)}"
+                if md.mins(e) <= md.mins(s):
+                    messagebox.showwarning("시간", "끝나는 시각이 시작보다 늦어야 합니다.")
+                    return
+                x["s"], x["e"], x["note"], x["time_changed"] = s, e, "", True
+                if x["inc"] != "O":
+                    x["inc"] = "O"
+                self.changed()
+            self.edit_cell(self.lv, iid, "초과시간대", f"{x['s']}~{x['e']}" if x["s"] else "", done_t)
         elif name == "근무내용":
             def done(v):
                 x["job"] = v
@@ -327,6 +399,61 @@ class App(tk.Tk):
             self.reasons[key] = v or self.conf["근로명령사유"]
             self.changed()
         self.edit_cell(self.rv, iid, "근로명령사유", self.reasons.get(key, self.conf["근로명령사유"]), done)
+
+    def add_row(self):
+        if not self.path:
+            return
+        d0 = self.rows[0]["date"] if self.rows else datetime.date.today()
+        win = tk.Toplevel(self)
+        win.title("초과근무 줄 추가")
+        win.transient(self)
+        win.grab_set()
+        frm = ttk.Frame(win, padding=16)
+        frm.pack()
+        fields = {}
+        names = list(self.staff) or sorted({x["name"] for x in self.rows})
+        spec = [("날짜 (YYYY-MM-DD)", "date", f"{d0.year}-{d0.month:02d}-"), ("성명", "name", ""),
+                ("초과시작 (예 18:00)", "s", "18:00"), ("초과종료 (예 19:00)", "e", "19:00"),
+                ("근무내용", "job", self.conf["근무내용"])]
+        for i, (lab, key, val) in enumerate(spec):
+            ttk.Label(frm, text=lab).grid(row=i, column=0, sticky="w", pady=4)
+            w = ttk.Combobox(frm, values=names, width=24, font=UI) if key == "name" else ttk.Entry(frm, width=26, font=UI)
+            w.insert(0, val)
+            w.grid(row=i, column=1, pady=4, padx=(8, 0))
+            fields[key] = w
+
+        def ok():
+            try:
+                d = md.to_date(fields["date"].get())
+            except Exception:
+                messagebox.showwarning("날짜", "날짜를 2026-10-15 처럼 적어 주세요.", parent=win)
+                return
+            s, e = md.to_hm(fields["s"].get()), md.to_hm(fields["e"].get())
+            nm = fields["name"].get().strip()
+            if not nm or not s or not e or md.mins(e) <= md.mins(s):
+                messagebox.showwarning("입력 확인", "성명과 시간을 확인해 주세요.", parent=win)
+                return
+            self.rows.append({"row": None, "date": d, "name": nm, "s": s, "e": e, "memo": "직접 추가",
+                              "job": fields["job"].get().strip(), "inc": "O", "note": ""})
+            self.rows.sort(key=lambda x: (x["date"], x["s"] or "99", x["name"]))
+            win.destroy()
+            self.changed()
+        ttk.Button(frm, text="추가", command=ok).grid(row=len(spec), column=1, sticky="e", pady=(10, 0))
+        fields["name"].focus_set()
+
+    def delete_rows(self):
+        sel = self.lv.selection()
+        if not sel:
+            messagebox.showinfo("줄 삭제", "지울 줄을 표에서 고르세요.")
+            return
+        if not messagebox.askyesno("줄 삭제", f"선택한 {len(sel)}줄을 목록에서 지울까요?\n(서류에서도 빠집니다. 잠시 빼기만 하려면 포함을 X로 바꾸세요)"):
+            return
+        for iid in sorted((int(i) for i in sel), reverse=True):
+            self.rows[iid]["deleted"] = True
+        self.deleted = getattr(self, "deleted", []) + [self.rows[i] for i in sorted((int(i) for i in sel))]
+        self.rows = [x for x in self.rows if not x.get("deleted")]
+        self.lv.selection_remove(*self.lv.selection())
+        self.changed()
 
     def bulk_set_job(self):
         v, sel = self.bulk_job.get().strip(), self.lv.selection()
@@ -362,10 +489,39 @@ class App(tk.Tk):
     def save(self):
         wb = load_workbook(self.path)
         ws = wb["초과근무목록"]
-        cj, ci = self.cols["근무내용"], self.cols["포함"]
-        for x in self.rows:
-            ws.cell(row=x["row"], column=cj + 1).value = x["job"]
-            ws.cell(row=x["row"], column=ci + 1).value = x["inc"]
+        c = self.cols
+        # 목록을 앱의 현재 상태로 다시 씀 (시간 수정·추가·삭제 반영)
+        from openpyxl.styles import PatternFill, Border, Side, Font, Alignment
+        thin = Side(style="thin", color="999999")
+        box = Border(left=thin, right=thin, top=thin, bottom=thin)
+        fills = {"warn": PatternFill("solid", fgColor="FFF2CC"), "err": PatternFill("solid", fgColor="F8CBAD"),
+                 "input": PatternFill("solid", fgColor="E2EFDA"), "none": PatternFill(fill_type=None)}
+        if ws.max_row > 1:
+            ws.delete_rows(2, ws.max_row)
+        for n, x in enumerate(sorted(self.rows, key=lambda x: (x["date"], x["s"] or "99", x["name"])), start=2):
+            vals = list(x.get("raw") or [None] * self.ncols)
+            put = lambda k, v: vals.__setitem__(c[k], v) if c.get(k) is not None else None
+            put("날짜", x["date"].isoformat())
+            put("성명", x["name"])
+            put("초과시작", x["s"])
+            put("초과종료", x["e"])
+            put("출근부 비고", x["memo"])
+            put("근무내용", x["job"])
+            put("포함", x["inc"])
+            put("확인필요", x["note"])
+            if c.get("초과시간") is not None:
+                L = lambda k: chr(65 + c[k])
+                vals[c["초과시간"]] = (f'=IF(OR({L("초과시작")}{n}="",{L("초과종료")}{n}="",{L("포함")}{n}<>"O"),"",'
+                                     f'ROUND(({L("초과종료")}{n}-{L("초과시작")}{n})*24,2))')
+            for j, v in enumerate(vals, start=1):
+                cell = ws.cell(row=n, column=j, value=v)
+                cell.border = box
+                cell.font = Font(name="맑은 고딕")
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+                tag = "err" if not (x["s"] and x["e"]) else ("warn" if x["note"] else "none")
+                cell.fill = fills["input"] if (j - 1 == c.get("근무내용") and tag == "none") else fills[tag]
+            if c.get("초과시간") is not None:
+                ws.cell(row=n, column=c["초과시간"] + 1).number_format = 'General"시간"'
         if "근로명령사유" in wb.sheetnames:
             wr = wb["근로명령사유"]
             if wr.max_row > 1:
@@ -381,9 +537,11 @@ class App(tk.Tk):
     def busy(self, on, msg=""):
         self.make_btn.state(["disabled"] if on else ["!disabled"])
         if on:
+            self.prog.pack(side="left", before=self.status)
             self.prog.start(12)
         else:
             self.prog.stop()
+            self.prog.pack_forget()
         self.set_status(msg)
 
     def set_status(self, t):
@@ -415,7 +573,46 @@ class App(tk.Tk):
         self.set_status((done[0] if done else "완료") + " · 서류를 새로 만들었습니다." + ("  (열려 있던 파일 일부는 못 바꿈)" if locked else ""))
         if locked:
             messagebox.showwarning("일부 파일", "PDF/워드 보기 창에 열려 있던 파일은 새로 저장하지 못했습니다.\n창을 닫고 다시 누르세요.\n\n" + out[-800:])
+        if self.auto_phone.get() and self.od:
+            n = self.phone_sync(quiet=True)
+            if n:
+                self.set_status(self.status.cget("text") + f" · 핸드폰(OneDrive)에 {n}개 저장")
         self.nb.select(self.tab_docs)
+
+    def print_out(self, rel):
+        p = os.path.join(os.path.dirname(self.path), rel) if self.path else None
+        if not p or not os.path.exists(p):
+            messagebox.showinfo("없음", "먼저 [저장하고 서류 만들기]를 눌러 주세요.")
+            return
+        try:
+            os.startfile(p, "print")
+            self.set_status("프린터로 보냈습니다: " + os.path.basename(p))
+        except OSError:
+            os.startfile(p)
+            messagebox.showinfo("인쇄", "PDF가 열렸습니다. 열린 화면에서 Ctrl+P 로 인쇄하세요.")
+
+    def phone_sync(self, quiet=False):
+        """그 달 서류(PDF)를 OneDrive\\초과근무 서류\\YYYY년 M월 로 복사 → 핸드폰 OneDrive 앱에서 보기"""
+        if not self.od or not self.path:
+            if not quiet:
+                messagebox.showinfo("OneDrive", "이 컴퓨터에서 OneDrive 폴더를 찾지 못했습니다.")
+            return 0
+        src = os.path.dirname(self.path)
+        dst = os.path.join(phone_root(self.od), os.path.basename(src))
+        n = 0
+        for dp, _, fs in os.walk(src):
+            for fn in fs:
+                if fn.lower().endswith(".pdf"):
+                    rel = os.path.relpath(os.path.join(dp, fn), src)
+                    os.makedirs(os.path.dirname(os.path.join(dst, rel)), exist_ok=True)
+                    try:
+                        shutil.copy2(os.path.join(dp, fn), os.path.join(dst, rel))
+                        n += 1
+                    except OSError:
+                        pass
+        if not quiet:
+            messagebox.showinfo("핸드폰으로 보내기", f"{n}개 서류를 OneDrive에 저장했습니다.\n핸드폰 OneDrive 앱 → 초과근무 서류 → {os.path.basename(src)}")
+        return n
 
     def new_month(self):
         pdf = filedialog.askopenfilename(title="월별 출근부 PDF 선택", filetypes=[("PDF", "*.pdf")],
