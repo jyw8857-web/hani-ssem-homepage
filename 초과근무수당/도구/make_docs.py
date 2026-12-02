@@ -475,17 +475,12 @@ def main():
     merge_docx(order_files, os.path.join(D["1_초과근로명령서"], "_명령서 전체.docx"))
     merge(order_files_split, os.path.join(D["1_초과근로명령서"], "16시30분", "_명령서(16시30분) 전체.pdf"))
 
-    # 2. 명령부
-    normal = [x for x in rows if not x["split"]]
-    split = [x for x in rows if x["split"]]
-    pn = pages_register(normal, ym) if normal else []
-    ps = pages_register(split, ym) if split else []
+    # 2. 명령부: 16:30~17:30 건까지 모두 포함해 교사 전체를 날짜·시간순 한 명령부로
+    reg_rows = sorted(rows, key=lambda x: (x["d"], x["s"], x["name"]))
+    pn = pages_register(reg_rows, ym)
     reg = save_pdf(pn, os.path.join(D["2_초과근무명령부"], f"초과근무명령부({ym[1]}월).pdf"))
-    reg_s = save_pdf(ps, os.path.join(D["2_초과근무명령부"], f"초과근무명령부({ym[1]}월, 16시30분).pdf"))
-    if pn:
-        folders["2_초과근무명령부"].append({"label": f"초과근무명령부({ym[1]}월)", "files": jpgs(pn, "a")})
-    if ps:
-        folders["2_초과근무명령부"].append({"label": f"초과근무명령부({ym[1]}월, 16시30분)", "files": jpgs(ps, "a")})
+    reg_s = None
+    folders["2_초과근무명령부"].append({"label": f"초과근무명령부({ym[1]}월)", "files": jpgs(pn, "a")})
 
     # 3. 일지 (교사별)
     jr = []
@@ -503,9 +498,7 @@ def main():
     per = []
     for nm, it in by.items():
         tdir = os.path.join(D["5_교사별"], nm)
-        n_items = [x for x in it if not x["split"]]
-        s_items = [x for x in it if x["split"]]
-        reg_pages = (pages_register(n_items, ym) if n_items else []) + (pages_register(s_items, ym) if s_items else [])
+        reg_pages = pages_register(sorted(it, key=lambda x: (x["d"], x["s"])), ym)   # 16:30 건 포함 한 명령부
         jr_pages = pages_journal(nm, it, staff.get(nm, {}))
         pages = reg_pages + jr_pages
         per.append(save_pdf(pages, os.path.join(tdir, f"{ym[1]}월 {nm} 서명용(명령부+일지).pdf")))
