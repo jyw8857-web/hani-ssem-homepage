@@ -19,7 +19,6 @@ import pypdf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from docx_out import save_docx
 WITH_DOCX = True
-ONLINE = "--online" in sys.argv   # 온라인 서명 페이지용 폴더(기본 끔)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -177,16 +176,20 @@ def load_rows(path, conf):
             errs.append(f"{i}행 {r[c_n]}: 초과시작/초과종료 확인 필요 ({r[c_s]} ~ {r[c_e]})")
             continue
         d = to_date(r[c_d])
-        reason = day_reason.get(d) or (r[c_rsn] if c_rsn is not None else None)
-        rows.append({"d": d, "name": str(r[c_n]).strip(), "s": s, "e": e,
-                     "m": mins(e) - mins(s), "job": (r[c_job] if c_job is not None and r[c_job] else conf["근무내용"]),
-                     "reason": reason, "split": s == SPLIT_START})
-    # 사유를 직접 쓰지 않은 날 → 그날 명령부의 근무내용으로 자동 문장
+        job = str(r[c_job]).strip() if c_job is not None and r[c_job] else ""
+        if job == conf["근무내용"]:
+            job = ""                      # 기본값은 '따로 적지 않음'으로 봄 → 일별 내용을 따라감
+        rows.append({"d": d, "name": str(r[c_n]).strip(), "s": s, "e": e, "m": mins(e) - mins(s),
+                     "job": job, "reason": None, "split": s == SPLIT_START})
+    # 일자별로 적은 내용 → 그날 초과근로명령서 사유 + 명령부·일지 근무내용에 똑같이
     for d in {x["d"] for x in rows}:
-        auto = auto_reason([x["job"] for x in rows if x["d"] == d], conf)
-        for x in rows:
-            if x["d"] == d and not x["reason"]:
-                x["reason"] = auto
+        day = [x for x in rows if x["d"] == d]
+        text = day_reason.get(d)
+        reason = text or auto_reason([x["job"] for x in day], conf)
+        for x in day:
+            x["reason"] = reason
+            if not x["job"]:
+                x["job"] = text or conf["근무내용"]
     rows.sort(key=lambda x: (x["d"], x["split"], x["s"], x["name"]))
     return rows, errs
 
@@ -204,7 +207,7 @@ def read_day_reasons(wb):
         return out
     ws = wb["근로명령사유"]
     head = [str(c.value or "").split(chr(10))[0].strip() for c in ws[1]]
-    ci = next((i for i, h in enumerate(head) if h.startswith("근로명령사유")), None)
+    ci = next((i for i, h in enumerate(head) if h.startswith(("일자별 내용", "근로명령사유"))), None)
     if ci is None:
         return out
     for r in ws.iter_rows(min_row=2, values_only=True):
@@ -439,16 +442,17 @@ def newest_input():
     return max(cands, key=os.path.getmtime) if cands else None
 
 
-UPLOAD_DIR = "6_서명페이지 올리기"
-OUT_DIRS = ["1_초과근로명령서", "2_초과근무명령부", "3_초과근무일지", "4_초과근무대장", "5_교사별",
-            UPLOAD_DIR, "서류(원 보관용)", "개인별 서명용"]   # 뒤의 두 개는 이전 버전 폴더(정리용)
+# 예전 버전이 만들던 폴더 (다시 만들 때 정리)
+OLD_OUT = ["1_초과근로명령서", "2_초과근무명령부", "4_초과근무대장", "5_교사별", "6_서명페이지 올리기",
+           "서류(원 보관용)", "개인별 서명용"]
+JOURNAL_DIR = "3_초과근무일지"
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     src = args[0] if args else newest_input()
     if not src:
-        print("입력표가 없습니다. 먼저 [1_출근부 인식하기] 를 실행하세요.")
+        print("입력표가 없습니다. 먼저 출근부를 불러오세요.")
         sys.exit(1)
     print(f"입력표: {src}")
     staff, conf = load_settings()
@@ -462,128 +466,56 @@ def main():
         sys.exit(1)
     ym = (rows[0]["d"].year, rows[0]["d"].month)
     out = os.path.dirname(os.path.abspath(src))
-    # 이전 결과 정리 (다시 만들 때 남은 파일이 섞이지 않도록)
-    for d_ in OUT_DIRS:
+
+    # 이전 결과 정리 (예전 폴더 구조·교사별 모음 폴더 포함)
+    for d_ in OLD_OUT:
         shutil.rmtree(os.path.join(out, d_), ignore_errors=True)
-    old_all = os.path.join(out, "0_전체 인쇄용.pdf")
-    if os.path.exists(old_all):
-        os.remove(old_all)
-    D = {k: os.path.join(out, k) for k in OUT_DIRS[:5]}
+    jdir = os.path.join(out, JOURNAL_DIR)
+    shutil.rmtree(jdir, ignore_errors=True)
+    cbase = os.path.join(ROOT, "결과", "교사별")
+    if os.path.isdir(cbase):
+        for t in os.listdir(cbase):
+            shutil.rmtree(os.path.join(cbase, t, f"{ym[0]}년 {ym[1]}월"), ignore_errors=True)
+            try:
+                os.rmdir(os.path.join(cbase, t))
+            except OSError:
+                pass
+        try:
+            os.rmdir(cbase)
+        except OSError:
+            pass
 
     by = OrderedDict((nm, []) for nm in staff)          # 교사 순서: 설정 명단 순
     for x in rows:
         by.setdefault(x["name"], []).append(x)
     by = OrderedDict((k, v) for k, v in by.items() if v)
 
-    # 이미 받은 서명 불러오기 (서명(YYYY-MM).json 이 이 폴더에 있으면 근무자 칸에 넣음)
-    import json
     mkey = f"{ym[0]}-{ym[1]:02d}"
-    WD = "월화수목금토일"
     SIGS.clear()
     SIGS.update(load_signs(out, mkey))
-    if SIGS:
-        print(f"서명 {len(SIGS)}명 반영: {', '.join(SIGS)}")
 
-    # 서명 페이지(온라인) 업로드용: 서류 쪽 그림 + 자료.json
-    up = os.path.join(out, UPLOAD_DIR)
-    if ONLINE:
-        os.makedirs(up, exist_ok=True)
-    cnt = {"n": 0}
-
-    def jpgs(pages, prefix):
-        if not ONLINE:
-            return []
-        names = []
-        for im in pages:
-            cnt["n"] += 1
-            fn = f"{prefix}{cnt['n']:03d}.jpg"
-            im.resize((1240, int(im.height * 1240 / im.width)), Image.LANCZOS).save(os.path.join(up, fn), "JPEG", quality=72)
-            names.append(fn)
-        return names
-
-    folders = OrderedDict((k, []) for k in ("1_초과근로명령서", "1_초과근로명령서/16시30분", "2_초과근무명령부", "3_초과근무일지", "4_초과근무대장"))
-    tid_of = {nm: f"t{i}" for i, nm in enumerate(by, start=1)}
-    tfiles = {nm: [] for nm in by}
-
-    # 1. 명령서: 날짜·시간대별 1장
+    # 1. 초과근로명령서 (전체): 날짜·시간대별 1장씩, 날짜·시간순으로 한 파일
     groups = OrderedDict()
-    for x in rows:
+    for x in sorted(rows, key=lambda x: (x["d"], x["s"], x["e"], x["name"])):
         groups.setdefault((x["d"], x["s"], x["e"]), []).append(x)
-    order_files, order_files_split, order_of = [], [], {}
-    order_pages = {}                       # PDF 경로 → 쪽 그림 (합친 워드 파일용)
-    for (d, s, e), v in groups.items():
-        sub = os.path.join(D["1_초과근로명령서"], "16시30분") if s == SPLIT_START else D["1_초과근로명령서"]
-        label = f"{d.month:02d}월{d.day:02d}일 {s.replace(':', '시')}분~{e.replace(':', '시')}분"
-        fn = os.path.join(sub, label + ".pdf")
-        pg = [page_order(d, s, e, [x["name"] for x in v], v[0]["reason"])]
-        save_pdf(pg, fn)
-        order_pages[fn] = pg
-        folders["1_초과근로명령서/16시30분" if s == SPLIT_START else "1_초과근로명령서"].append({"label": label, "files": jpgs(pg, "a")})
-        (order_files_split if s == SPLIT_START else order_files).append(fn)
-        for x in v:
-            order_of.setdefault(x["name"], []).append(fn)
-            tfiles[x["name"]].append({"label": "초과근로명령서 " + label, "files": jpgs(pg, tid_of[x["name"]] + "_")})
-    merge(order_files, os.path.join(D["1_초과근로명령서"], "_명령서 전체.pdf"))
-    merge_docx = lambda fns, out_path: save_docx([p for f in fns for p in order_pages[f]], out_path, FORMS) if fns else None
-    merge_docx(order_files, os.path.join(D["1_초과근로명령서"], "_명령서 전체.docx"))
-    merge(order_files_split, os.path.join(D["1_초과근로명령서"], "16시30분", "_명령서(16시30분) 전체.pdf"))
+    order_pages = [page_order(d, s, e, [x["name"] for x in v], v[0]["reason"]) for (d, s, e), v in groups.items()]
+    f1 = save_pdf(order_pages, os.path.join(out, "1_초과근로명령서.pdf"))
 
-    # 2. 명령부: 16:30~17:30 건까지 모두 포함해 교사 전체를 날짜·시간순 한 명령부로
-    reg_rows = sorted(rows, key=lambda x: (x["d"], x["s"], x["name"]))
-    pn = pages_register(reg_rows, ym)
-    reg = save_pdf(pn, os.path.join(D["2_초과근무명령부"], f"초과근무명령부({ym[1]}월).pdf"))
-    reg_s = None
-    folders["2_초과근무명령부"].append({"label": f"초과근무명령부({ym[1]}월)", "files": jpgs(pn, "a")})
+    # 2. 초과근무명령부 (전체): 16:30 건 포함 교사 전체, 날짜·시간순
+    f2 = save_pdf(pages_register(sorted(rows, key=lambda x: (x["d"], x["s"], x["name"])), ym),
+                  os.path.join(out, "2_초과근무명령부.pdf"))
 
-    # 3. 일지 (교사별)
-    jr = []
-    for nm, it in by.items():
-        pg = pages_journal(nm, it, staff.get(nm, {}))
-        jr.append(save_pdf(pg, os.path.join(D["3_초과근무일지"], f"초과근무일지_{nm}.pdf")))
-        folders["3_초과근무일지"].append({"label": f"초과근무일지_{nm}", "files": jpgs(pg, "a")})
+    # 3. 초과근무일지 (교사별)
+    jr = [save_pdf(pages_journal(nm, it, staff.get(nm, {})), os.path.join(jdir, f"초과근무일지_{nm}.pdf"))
+          for nm, it in by.items()]
 
-    # 4. 대장
-    pg = pages_ledger(OrderedDict((nm, sum(x["m"] for x in it)) for nm, it in by.items()), staff, ym)
-    lg = save_pdf(pg, os.path.join(D["4_초과근무대장"], f"초과근무대장({ym[1]}월).pdf"))
-    folders["4_초과근무대장"].append({"label": f"초과근무대장({ym[1]}월)", "files": jpgs(pg, "a")})
-
-    # 5. 교사별 폴더: 서명용(본인 명령부 줄 + 본인 일지) + 본인 명령서
-    per = []
-    for nm, it in by.items():
-        tdir = os.path.join(D["5_교사별"], nm)
-        reg_pages = pages_register(sorted(it, key=lambda x: (x["d"], x["s"])), ym)   # 16:30 건 포함 한 명령부
-        jr_pages = pages_journal(nm, it, staff.get(nm, {}))
-        pages = reg_pages + jr_pages
-        per.append(save_pdf(pages, os.path.join(tdir, f"{ym[1]}월 {nm} 서명용(명령부+일지).pdf")))
-        merge(order_of.get(nm, []), os.path.join(tdir, f"{ym[1]}월 {nm} 초과근로명령서.pdf"))
-        merge_docx(order_of.get(nm, []), os.path.join(tdir, f"{ym[1]}월 {nm} 초과근로명령서.docx"))
-        # 결과\교사별\<이름>\<YYYY년 M월>\ : 여러 달을 교사별로 모아 보기
-        cdir = os.path.join(ROOT, "결과", "교사별", nm, f"{ym[0]}년 {ym[1]}월")
-        shutil.rmtree(cdir, ignore_errors=True)
-        os.makedirs(cdir, exist_ok=True)
-        merge(order_of.get(nm, []), os.path.join(cdir, "1_초과근로명령서.pdf"))
-        merge_docx(order_of.get(nm, []), os.path.join(cdir, "1_초과근로명령서.docx"))
-        save_pdf(reg_pages, os.path.join(cdir, "2_초과근무명령부.pdf"))
-        save_pdf(jr_pages, os.path.join(cdir, "3_초과근무일지.pdf"))
-        tfiles[nm].insert(0, {"label": "서명용(명령부+일지)", "files": jpgs(pages, tid_of[nm] + "_")})
-    merge(per, os.path.join(D["5_교사별"], "_교사별 서명용 전체(인쇄용).pdf"))
+    # 4. 초과근무대장 (전체)
+    f4 = save_pdf(pages_ledger(OrderedDict((nm, sum(x["m"] for x in it)) for nm, it in by.items()), staff, ym),
+                  os.path.join(out, "4_초과근무대장.pdf"))
 
     # 0. 전체 인쇄용 (원 보관)
-    merge(order_files + order_files_split + [reg, reg_s] + jr + [lg], old_all)
-
-    payload = {"type": "ara-overtime", "version": 2, "month": mkey, "label": f"{ym[0]}년 {ym[1]}월",
-               "folders": [{"label": k, "items": v} for k, v in folders.items() if v], "teachers": []}
-    for nm, it in by.items():
-        info = staff.get(nm, {})
-        payload["teachers"].append({
-            "tid": tid_of[nm], "name": nm, "position": info.get("직책", ""), "cls": info.get("반", ""),
-            "total": sum(x["m"] for x in it), "files": tfiles[nm],
-            "rows": [{"date": x["d"].isoformat(), "d": f"{x['d'].month}. {x['d'].day}.({WD[x['d'].weekday()]})",
-                      "s": x["s"], "e": x["e"], "min": x["m"], "job": str(x["job"]), "kind": kind(x),
-                      "split": x["split"]} for x in it]})
-    if ONLINE:
-        with open(os.path.join(up, "자료.json"), "w", encoding="utf-8") as fp:
-            json.dump(payload, fp, ensure_ascii=False, indent=1)
+    all_pdf = os.path.join(out, "0_전체 인쇄용.pdf")
+    merge([f1, f2] + jr + [f4], all_pdf)
     for f in os.listdir(out):
         if f.startswith("서명요청 자료") and f.endswith(".json"):
             os.remove(os.path.join(out, f))

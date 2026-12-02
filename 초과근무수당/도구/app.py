@@ -147,7 +147,7 @@ class App(tk.Tk):
         tv = ttk.Treeview(fr, columns=cols, show="headings", selectmode="extended")
         for c, w in zip(cols, widths):
             tv.heading(c, text=c)
-            tv.column(c, width=w, anchor=(anchors or {}).get(c, "center"), stretch=c in ("근무내용", "근로명령사유", "확인필요", "초과근로대상자"))
+            tv.column(c, width=w, anchor=(anchors or {}).get(c, "center"), stretch=c in ("근무내용", "일자별 내용", "확인필요", "그날 초과근무 (명령부)"))
         sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
@@ -160,8 +160,8 @@ class App(tk.Tk):
     def make_list_tab(self):
         f = ttk.Frame(self.nb, padding=10)
         self.nb.add(f, text="① 초과근무명령부 · 근무내용")
-        ttk.Label(f, text="근무내용은 초과근무명령부·일지에 들어갑니다. 근무내용 칸을 더블클릭해 입력하고, 포함 칸을 더블클릭하면 O/X가 바뀝니다. "
-                          "노란 줄은 출근부 비고와 근태형태가 달라 확인이 필요한 줄입니다.", wraplength=950, foreground="#444").pack(anchor="w", pady=(0, 6))
+        ttk.Label(f, text="근무내용은 ② 일자별로 적은 내용이 자동으로 들어갑니다(↳ 표시). 특정 줄만 다르면 근무내용 칸을 더블클릭해 따로 적으세요. "
+                          "포함 칸을 더블클릭하면 O/X가 바뀝니다. 노란 줄은 출근부 비고와 근태형태가 달라 확인이 필요한 줄입니다.", wraplength=950, foreground="#444").pack(anchor="w", pady=(0, 6))
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
         ttk.Label(bar, text="선택한 줄의 근무내용:").pack(side="left")
@@ -180,18 +180,18 @@ class App(tk.Tk):
 
     def make_reason_tab(self):
         f = ttk.Frame(self.nb, padding=10)
-        self.nb.add(f, text="② 근로명령사유 (일별)")
-        ttk.Label(f, text="①에서 만든 명령부를 토대로, 초과근무가 있는 날마다 사유를 씁니다. 근로명령사유 칸을 더블클릭해 입력하세요. "
-                          "비워두면 그날 근무내용으로 자동 문장이 들어갑니다(회색).", wraplength=950,
+        self.nb.add(f, text="② 일자별 작성 (명령서 사유)")
+        ttk.Label(f, text="①의 명령부를 보고 초과근무가 있는 날마다 내용을 적습니다. 여기 적은 내용이 그날 초과근로명령서의 근로명령사유와 "
+                          "초과근무명령부·일지의 근무내용에 똑같이 자동으로 들어갑니다. 비워두면 기본 문장(회색)이 들어갑니다.", wraplength=950,
                   foreground="#444").pack(anchor="w", pady=(0, 6))
         bar = ttk.Frame(f)
         bar.pack(fill="x", pady=(0, 6))
-        ttk.Label(bar, text="선택한 날의 사유:").pack(side="left")
+        ttk.Label(bar, text="선택한 날의 내용:").pack(side="left")
         self.bulk_rsn = ttk.Entry(bar, width=60, font=UI)
         self.bulk_rsn.pack(side="left", padx=6)
         ttk.Button(bar, text="한꺼번에 넣기", command=self.bulk_set_reason).pack(side="left")
-        tv = self.tree(f, ("날짜", "그날 초과근무 (명령부)", "근로명령사유", "구분"), (100, 470, 440, 70),
-                       {"그날 초과근무 (명령부)": "w", "근로명령사유": "w"})
+        tv = self.tree(f, ("날짜", "그날 초과근무 (명령부)", "일자별 내용", "구분"), (100, 470, 440, 70),
+                       {"그날 초과근무 (명령부)": "w", "일자별 내용": "w"})
         tv.tag_configure("auto", foreground="#8a8a8a")
         tv.bind("<Double-1>", self.on_reason_dbl)
         self.rv = tv
@@ -211,14 +211,12 @@ class App(tk.Tk):
                   foreground="#444").pack(anchor="w", pady=(0, 12))
         self.doc_btns = ttk.Frame(f)
         self.doc_btns.pack(anchor="w", fill="x")
-        items = [("전체 인쇄용 PDF (원 보관)", "0_전체 인쇄용.pdf"), ("초과근로명령서 폴더", "1_초과근로명령서"),
-                 ("초과근무명령부 폴더", "2_초과근무명령부"), ("초과근무일지 폴더", "3_초과근무일지"),
-                 ("초과근무대장 폴더", "4_초과근무대장"), ("이 달 교사별 서명용 폴더", "5_교사별"), ("이 달 결과 폴더 전체", "")]
+        items = [("전체 인쇄용 PDF (원 보관)", "0_전체 인쇄용.pdf"), ("초과근로명령서 (전체)", "1_초과근로명령서.pdf"),
+                 ("초과근무명령부 (전체)", "2_초과근무명령부.pdf"), ("초과근무일지 (교사별 폴더)", "3_초과근무일지"),
+                 ("초과근무대장 (전체)", "4_초과근무대장.pdf"), ("이 달 결과 폴더 전체", "")]
         for i, (label, rel) in enumerate(items):
             b = ttk.Button(self.doc_btns, text=label, width=30, command=lambda r=rel: self.open_out(r))
             b.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12), pady=5)
-        ttk.Button(f, text="교사별 폴더 (선생님별·달별 모아 보기)", width=40,
-                   command=lambda: self.open(os.path.join(ROOT, "결과", "교사별"))).pack(anchor="w", pady=(8, 0))
 
         ttk.Separator(f).pack(fill="x", pady=14)
         ttk.Label(f, text="확인하고 인쇄하기", font=UIB).pack(anchor="w")
@@ -226,8 +224,7 @@ class App(tk.Tk):
         pr.pack(anchor="w", pady=6)
         ttk.Button(pr, text="미리보기 (전체 서류)", width=22, command=lambda: self.open_out("0_전체 인쇄용.pdf")).pack(side="left")
         ttk.Button(pr, text="전체 인쇄", width=16, command=lambda: self.print_out("0_전체 인쇄용.pdf")).pack(side="left", padx=8)
-        ttk.Button(pr, text="교사별 서명용만 인쇄", width=24,
-                   command=lambda: self.print_out(os.path.join("5_교사별", "_교사별 서명용 전체(인쇄용).pdf"))).pack(side="left")
+        ttk.Button(pr, text="명령부만 인쇄", width=16, command=lambda: self.print_out("2_초과근무명령부.pdf")).pack(side="left")
         ttk.Label(f, text="출력 후: 초과근무명령부·일지의 근무자 칸에 선생님 서명 → 원장 결재", foreground="#444").pack(anchor="w", pady=(4, 0))
 
         ttk.Separator(f).pack(fill="x", pady=14)
@@ -286,7 +283,7 @@ class App(tk.Tk):
             self.rows.append({"row": i, "raw": list(r) + [None] * (len(head) - len(r)),
                               "date": md.to_date(g("날짜")), "name": str(g("성명")).strip(),
                               "s": md.to_hm(g("초과시작")), "e": md.to_hm(g("초과종료")), "memo": g("출근부 비고") or "",
-                              "job": g("근무내용") or "", "inc": str(g("포함") or "").strip().upper(), "note": g("확인필요") or ""})
+                              "job": "" if (g("근무내용") or "") == self.conf["근무내용"] else (g("근무내용") or ""), "inc": str(g("포함") or "").strip().upper(), "note": g("확인필요") or ""})
         self.reasons = md.read_day_reasons(wb)      # {날짜: 직접 작성한 사유}
         wb.close()
         self.dirty = False
@@ -313,7 +310,12 @@ class App(tk.Tk):
         return " / ".join(f"{t} {', '.join(ns)}" for t, ns in self.days().get(d, {}).items())
 
     def day_auto(self, d):
+        """그날 일자별 내용을 비워둘 때 명령서에 들어갈 문장 (줄마다 따로 적은 근무내용이 있으면 그것으로)"""
         return md.auto_reason([x["job"] for x in self.rows if x["date"] == d and x["inc"] == "O"], self.conf)
+
+    def job_shown(self, x):
+        """① 표의 근무내용: 따로 적었으면 그대로, 아니면 ↳ 일자별 내용(없으면 기본값)"""
+        return x["job"] if x["job"] else "↳ " + (self.reasons.get(x["date"]) or self.conf["근무내용"])
 
     def render_all(self):
         WD = "월화수목금토일"
@@ -323,7 +325,7 @@ class App(tk.Tk):
             tag = "off" if x["inc"] != "O" else ("err" if not m else ("warn" if x["note"] else ""))
             self.lv.insert("", "end", iid=str(k), tags=(tag,), values=(
                 f"{x['date'].month}.{x['date'].day}({WD[x['date'].weekday()]})", x["name"],
-                f"{x['s']}~{x['e']}" if m else "(시간 없음)", hours(m) if m else "", x["memo"], x["job"], x["inc"], x["note"]))
+                f"{x['s']}~{x['e']}" if m else "(시간 없음)", hours(m) if m else "", x["memo"], self.job_shown(x), x["inc"], x["note"]))
         self.rv.delete(*self.rv.get_children())
         self.rkeys = list(self.days())
         for k, d in enumerate(self.rkeys):
@@ -389,9 +391,11 @@ class App(tk.Tk):
             self.edit_cell(self.lv, iid, "초과시간대", f"{x['s']}~{x['e']}" if x["s"] else "", done_t)
         elif name == "근무내용":
             def done(v):
-                x["job"] = v
+                v = v[2:].strip() if v.startswith("↳ ") else v
+                inherited = self.reasons.get(x["date"]) or self.conf["근무내용"]
+                x["job"] = "" if (not v or v == inherited) else v     # 비우거나 같으면 일자별 내용을 따라감
                 self.changed()
-            self.edit_cell(self.lv, iid, "근무내용", x["job"], done)
+            self.edit_cell(self.lv, iid, "근무내용", x["job"] or (self.reasons.get(x["date"]) or self.conf["근무내용"]), done)
 
     def on_reason_dbl(self, ev):
         iid, col = self.rv.identify_row(ev.y), self.rv.identify_column(ev.x)
@@ -405,7 +409,7 @@ class App(tk.Tk):
             else:
                 self.reasons.pop(key, None)       # 비우면 자동 문장
             self.changed()
-        self.edit_cell(self.rv, iid, "근로명령사유", self.reasons.get(key) or self.day_auto(key), done)
+        self.edit_cell(self.rv, iid, "일자별 내용", self.reasons.get(key) or self.day_auto(key), done)
 
     def add_row(self):
         if not self.path:
@@ -535,7 +539,7 @@ class App(tk.Tk):
                 wr.delete_rows(2, wr.max_row)
         else:
             wr = wb.create_sheet("근로명령사유")
-        for j, h in enumerate(["날짜", "그날 초과근무 (명령부)", "근로명령사유 (직접 작성 → 초과근로명령서)", "비워두면 들어갈 자동 사유"], start=1):
+        for j, h in enumerate(["날짜", "그날 초과근무 (명령부)", "일자별 내용 (명령서 사유 + 명령부·일지 근무내용)", "비워두면 들어갈 기본 사유"], start=1):
             wr.cell(row=1, column=j, value=h)
         for d in self.days():
             wr.append([d.isoformat(), self.day_summary(d), self.reasons.get(d, ""), self.day_auto(d)])
@@ -607,6 +611,7 @@ class App(tk.Tk):
             return 0
         src = os.path.dirname(self.path)
         dst = os.path.join(phone_root(self.od), os.path.basename(src))
+        shutil.rmtree(dst, ignore_errors=True)          # 컴퓨터의 최신 서류와 똑같이 맞춤
         n = 0
         for dp, _, fs in os.walk(src):
             for fn in fs:
